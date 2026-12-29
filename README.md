@@ -17,13 +17,13 @@ Windows 10/11 (64-bit): double-click `install-windows.cmd` and click Yes.
 If you see "Windows protected your PC", click More info > Run anyway, or paste this into PowerShell:
 
 ```powershell
-iwr https://raw.githubusercontent.com/Ezpayplus1/remote-setup/HEAD/install-windows.cmd -UseBasicParsing -OutFile $env:TEMP\rs.cmd; & $env:TEMP\rs.cmd
+iwr https://raw.githubusercontent.com/Ezpayplus1/rustail-remote/HEAD/install-windows.cmd -UseBasicParsing -OutFile $env:TEMP\rs.cmd; & $env:TEMP\rs.cmd
 ```
 
 macOS 13 or later, and Linux with systemd (Debian/Ubuntu, Fedora, openSUSE, Arch): paste this into Terminal:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Ezpayplus1/remote-setup/HEAD/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/Ezpayplus1/rustail-remote/HEAD/install.sh)
 ```
 
 Then answer the questions in the menu.

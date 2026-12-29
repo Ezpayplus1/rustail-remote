@@ -1,59 +1,139 @@
-# Remote เข้าเครื่องตัวเองด้วย RustDesk + Tailscale
+# Remote access, game streaming and SSH for your own computers
 
-Tailscale เชื่อมเครื่องของคุณเข้าด้วยกันเป็นเครือข่ายส่วนตัว ส่วน RustDesk ใช้ดูและควบคุมหน้าจอผ่านเครือข่ายนั้น
-ใช้กับเครื่องของคุณเอง หรือเครื่องที่เจ้าของอนุญาตเท่านั้น
+| Program | What it does |
+|---|---|
+| Tailscale | Private VPN that joins your computers together (optional) |
+| RustDesk | Controls the screen, for everyday work |
+| SSH | Runs commands from another computer (optional) |
+| Sunshine + Moonlight | Streams games smoothly (Sunshine on the gaming PC, Moonlight on the device you play on) |
 
-## 1. ติดตั้งบนเครื่องที่จะถูกควบคุม
+Use this only on computers you own, or where the owner has given permission.
 
-ทำตอนอยู่หน้าเครื่อง และล็อกอินเข้าเดสก์ท็อปไว้ ต้องมีบัญชี Tailscale (สมัครได้ตอนล็อกอินครั้งแรก)
+## 1. Install: one program for every computer
 
-**Windows 10/11 (64-bit):** ดับเบิลคลิก `install-windows.cmd` แล้วกด Yes
-ถ้าขึ้น "Windows protected your PC" ให้กด More info > Run anyway
+Set up a computer you want to control while you are sitting at it and logged in to its desktop.
 
-**macOS 13 ขึ้นไป และ Linux ที่ใช้ systemd** (Debian/Ubuntu, Fedora, openSUSE, Arch): เปิด Terminal
-พิมพ์ `bash` เว้นวรรค ลากไฟล์ `install.sh` มาวาง แล้วกด Enter
+Windows 10/11 (64-bit): double-click `install-windows.cmd` and click Yes.
+If you see "Windows protected your PC", click More info > Run anyway, or paste this into PowerShell:
 
-จากนั้นล็อกอิน Tailscale ตามที่หน้าจอบอก
+```powershell
+iwr https://raw.githubusercontent.com/Ezpayplus1/remote-setup/HEAD/install-windows.cmd -UseBasicParsing -OutFile $env:TEMP\rs.cmd; & $env:TEMP\rs.cmd
+```
 
-ตอนจบจะแสดง **ที่อยู่** (100.x.x.x) กับ **รหัสผ่าน** ให้จดไว้ แล้วทำต่ออีกสองอย่าง:
+macOS 13 or later, and Linux with systemd (Debian/Ubuntu, Fedora, openSUSE, Arch): paste this into Terminal:
 
-1. ในหน้าเว็บที่สคริปต์เปิดให้ (<https://login.tailscale.com/admin/machines>) กด ... ท้ายชื่อเครื่องนี้ > **Disable key expiry** ถ้าไม่ทำ เครื่องจะหลุดเมื่อครบอายุ
-2. ลองต่อจากเครื่องอื่น รีสตาร์ต แล้วลองอีกครั้ง ก่อนออกห่างจากเครื่อง
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/Ezpayplus1/remote-setup/HEAD/install.sh)
+```
 
-## 2. ต่อเข้าไปจากเครื่องอื่น
+Then answer the questions in the menu.
 
-ติดตั้งทั้งสองแอปบนเครื่องที่จะใช้ควบคุม แล้วล็อกอิน Tailscale ด้วย**บัญชีเดียวกัน**:
+### Question 1: what will you use this computer for?
 
-| เครื่องที่ใช้ควบคุม | Tailscale | RustDesk |
+| Choice | Use | Works on |
 |---|---|---|
-| Windows / Mac / Linux | <https://tailscale.com/download> | <https://github.com/rustdesk/rustdesk/releases> |
-| Android | Play Store | ไฟล์ `.apk` จากลิงก์ด้านบน |
-| iPhone / iPad | App Store | App Store |
+| 1 | Let other computers connect to it for work | Windows, Mac, Linux |
+| 2 | Let other computers connect to it for work, and stream its games | Windows 11 (except ARM) |
+| 3 | Control other computers, or play games from them | Windows, Mac, Linux |
 
-เปิด Tailscale ให้ขึ้นว่าเชื่อมต่อ > เปิด RustDesk > ใส่**ที่อยู่** 100.x.x.x ในช่อง ID > Connect > ใส่รหัสผ่าน
+### Question 2: how should your computers connect?
 
-ไอคอนโล่สีแดงเป็นเรื่องปกติ แปลว่า RustDesk ไม่ได้เข้ารหัสเองตอนต่อด้วย IP แต่ Tailscale เข้ารหัสให้แล้ว
+Pick the same option on every computer.
 
-## สิ่งที่สคริปต์เปลี่ยนในเครื่อง
+| | 1 = Tailscale (VPN) | 2 = No VPN |
+|---|---|---|
+| Connect in RustDesk with | A 100.x.x.x address | An ID number |
+| Account needed | The same Tailscale account on every computer | None |
+| Who can try to connect | Only computers on your Tailscale | Anyone who knows the ID, but they need the password |
+| Depends on servers run by | Tailscale | RustDesk (public, free) |
+| Games away from home | Yes | No, only on the same local network |
 
-- ติดตั้งสองโปรแกรมและให้เริ่มพร้อมเครื่อง ถ้ามีอยู่แล้วจะไม่ติดตั้งทับ
-- RustDesk รับเฉพาะการต่อจากที่อยู่ Tailscale และรหัสถาวรเท่านั้น **ต่อด้วยเลข ID แบบปกติจะไม่ได้**
-- ปิด sleep: Windows/Mac เฉพาะตอนเสียบปลั๊ก ส่วน Linux ปิดทั้งหมด รวมถึงตอนใช้แบตเตอรี่
-- รันซ้ำได้ แต่จะได้รหัสผ่านใหม่ทุกครั้ง
+### Question 3: turn on SSH?
 
-เปิด sleep กลับบน Linux:
+You only get this question if you chose 1 or 2 in question 1.
+
+To switch to another connection method later, run the program again and choose differently.
+
+Phones do not need this program. Install the Tailscale, RustDesk and Moonlight apps instead (for RustDesk on Android, download the `.apk` from <https://github.com/rustdesk/rustdesk/releases>).
+
+On a computer that accepts connections, setup ends by showing an address or ID and a password. Write them down, then:
+
+1. If you use Tailscale: on the web page the script opens (<https://login.tailscale.com/admin/machines>), click ... next to this computer > **Disable key expiry**. If you skip this, the computer drops off Tailscale when its key expires.
+2. Connect from another computer, restart this one, then connect again before you leave it unattended.
+
+## 2. Remote work
+
+Open RustDesk > enter the address or ID > Connect > enter the password. With Tailscale, make sure it shows as connected first.
+
+A red shield icon is normal over Tailscale. RustDesk does not encrypt direct IP connections itself, but Tailscale already does.
+
+## 3. SSH
+
+Log in with the user name and password of your account on the computer you are connecting to. The RustDesk password does not work here, and neither does a Windows PIN.
+If you sign in to Windows with a Microsoft account, use your Microsoft account password.
+
+Over Tailscale, or on the same local network:
+
+```bash
+ssh USER@ADDRESS
+```
+
+Away from home without a VPN, SSH can go through RustDesk, so you do not have to open a port on your router:
+
+1. In RustDesk, enter the ID > click the arrow next to Connect > TCP tunneling
+2. Enter Local port `2222`, Remote host `localhost`, Remote port `22` > Add, and keep that window open
+3. Run this command:
+
+```bash
+ssh -p 2222 USER@localhost
+```
+
+Do not open port 22 on your router to the internet. Strangers will try to guess the password around the clock.
+
+## 4. Games
+
+In Moonlight, use the 100.x.x.x address with Tailscale, or the local network address (such as 192.168.x.x) without it.
+The program shows the right one when it finishes setting up the gaming PC.
+
+Pair each device once:
+
+1. Open Moonlight > click + > enter the address > click the computer to get a 4-digit PIN
+2. In a browser, open `https://ADDRESS:47990/pin` and continue past the certificate warning
+3. Log in as `sunshine` with the same password as RustDesk, then enter the PIN
+
+For the smoothest picture:
+
+- Connect the gaming PC with a network cable, and keep the Moonlight bitrate below about 70% of its upload speed (away from home, start at 1080p 60 fps, 15-20 Mbps)
+- Run `tailscale ping 100.x.x.x`. If it always says `via DERP`, traffic is taking a detour through a relay server; try turning on UPnP on your router
+- Leave the gaming PC's monitor on, or plug in an HDMI dummy plug
+- Gamepads need an extra driver on the gaming PC. See the options on the Sunshine web page (Configuration > Input). Mouse and keyboard work without it
+
+## What the scripts change
+
+- A computer used for controlling others (choice 3) only gets the programs installed, with no other settings changed. The rest of this list is about computers that accept connections
+- Programs are installed and set to start with the computer. Ones you already have are not reinstalled
+- RustDesk only accepts the random permanent password
+  - With Tailscale: only connections from Tailscale addresses are accepted, so **connecting by ID does not work**
+  - Without a VPN: only connections by ID are accepted. Direct IP connections are off because they are not encrypted
+- SSH (if you turn it on) starts with the computer. On Windows it only accepts the local network and Tailscale; on Mac and Linux it keeps the system's own settings. Answering n on a later run does not turn off SSH that is already on
+- Sleep is turned off: on Windows and Mac only while plugged in, on Linux completely, even on battery
+- On a gaming PC, Sunshine accepts connections from both the local network and Tailscale, but a device has to be paired with the PIN and password first
+- You can run the program again, but every run sets a new password for RustDesk and Sunshine (devices that are already paired keep working)
+
+To turn sleep back on in Linux:
 
 ```bash
 sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target
 ```
 
-## แก้ปัญหา
+## Troubleshooting
 
-- **ต่อไม่ได้:** ดูในหน้า admin ของ Tailscale ว่าทั้งสองเครื่องขึ้น Connected ถ้าเครื่องปลายทางดับหรือไม่มีเน็ต จะเข้าไม่ได้
-- **"Your IP is blocked by the peer":** ไม่ได้ต่อผ่าน Tailscale ให้ใช้ที่อยู่ 100.x.x.x
-- **Mac เห็นภาพแต่คลิกไม่ได้ หรือจอดำ:** System Settings > Privacy & Security เปิด RustDesk ทั้งใน Accessibility และ Screen Recording
-- **Mac หลังรีสตาร์ต:** ถ้าเปิด FileVault ต้องใส่รหัสที่หน้าเครื่องก่อน จึงจะ remote เข้าได้ และให้เปิด "Launch Tailscale at login" ใน Tailscale
-- **Laptop:** การพับจออาจยังทำให้เครื่องหลับ ให้เปิดฝาทิ้งไว้
-- **Linux Wayland จอดำ:** ใน RustDesk ไปที่ Settings > General > เปิด "Use DRM screen capture" หรือเลือก session แบบ X11/Xorg ตอนล็อกอิน
-- **Fedora/RHEL ที่เปิด SELinux:** ถ้าต่อแล้วใช้ไม่ได้ ดู <https://rustdesk.com/docs/en/client/linux/>
-- **Android เป็นเครื่องถูกควบคุม:** ทำได้ แต่ต้องกดอนุญาตที่เครื่องทุกครั้งที่เปิดแอป ส่วน iPhone/iPad ถูกควบคุมไม่ได้
+- **Cannot connect over Tailscale:** check on the Tailscale admin page that both computers show Connected. You cannot reach a computer that is off or has no internet
+- **"Your IP is blocked by the peer":** that computer is set up for Tailscale. Use its 100.x.x.x address, or run the program on it again and choose no VPN
+- **Mac shows a picture but ignores clicks, or the screen is black:** in System Settings > Privacy & Security, turn on RustDesk under both Accessibility and Screen Recording
+- **Mac after a restart:** with FileVault on, someone has to enter the password at the Mac before you can connect. Also turn on "Launch Tailscale at login" in Tailscale
+- **Moonlight does not open on Linux:** install the `fuse3` and `libopengl0` packages (Debian/Ubuntu names)
+- **Laptop:** closing the lid may still put it to sleep, so leave it open
+- **Black screen on Linux with Wayland:** in RustDesk, go to Settings > General and turn on "Use DRM screen capture", or pick an X11/Xorg session when you log in
+- **Fedora/RHEL with SELinux on:** if you can connect but not control it, see <https://rustdesk.com/docs/en/client/linux/>
+- **Controlling an Android device:** this works, but you have to allow it on the device every time the app is opened. An iPhone or iPad cannot be controlled

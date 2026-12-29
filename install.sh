@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ติดตั้ง RustDesk + Tailscale ให้ remote เข้าเครื่องนี้ได้ (macOS และ Linux) รัน: bash install.sh
+# Sets up remote access, game streaming and SSH on macOS and Linux. Run: bash install.sh, then choose from the menu.
 set -euo pipefail
 
 RD_VERSION=1.5.5
@@ -8,42 +8,78 @@ TS_MAC_VERSION=1.106.7
 TS_MAC_SHA=f780fb344d96867fea5ba880237c632748454b100d13ac0fe8785d7fedb6859d
 PORT=21118
 ADMIN_URL=https://login.tailscale.com/admin/machines
-TAILNET=100.64.0.0/10,fd7a:115c:a1e0::/48   # ช่วง IP ของ Tailscale
+ML_URL=https://github.com/moonlight-stream/moonlight-qt/releases/download/v6.2.0
+TAILNET=100.64.0.0/10,fd7a:115c:a1e0::/48   # Tailscale IP ranges
 
 say()  { printf '\n==> %s\n' "$*"; }
 warn() { printf '\n[!] %s\n' "$*" >&2; }
-die()  { printf '\n[ผิดพลาด] %s\n' "$*" >&2; exit 1; }
+die()  { printf '\n[Error] %s\n' "$*" >&2; exit 1; }
 root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+
+# ask "QUESTION" "CHOICE1 CHOICE2": repeats until it gets a listed choice, then stores it in ANSWER
+ask() {
+  local choice
+  while read -r -p "$1" ANSWER; do
+    for choice in $2; do if [ "$ANSWER" = "$choice" ]; then return; fi; done
+  done
+  die "Nothing chosen"
+}
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 # fetch URL SHA256 FILE
 fetch() {
-  curl -fL --retry 3 --proto '=https' -o "$3" "$1" || die "ดาวน์โหลดไม่สำเร็จ: $1"
+  curl -fL --retry 3 --proto '=https' -o "$3" "$1" || die "Download failed: $1"
   local sum
   if command -v sha256sum >/dev/null; then sum=$(sha256sum "$3"); else sum=$(shasum -a 256 "$3"); fi
-  [ "${sum%% *}" = "$2" ] || die "checksum ไม่ตรง ไม่ติดตั้งไฟล์นี้: $1"
+  [ "${sum%% *}" = "$2" ] || die "Checksum mismatch, not installing this file: $1"
 }
 
-install_linux() {
-  command -v systemctl >/dev/null || die "รองรับเฉพาะ Linux ที่ใช้ systemd"
-  command -v curl >/dev/null || die "ต้องมี curl ก่อน"
+# linux_install PACKAGE: a package name, or a deb/rpm file whose checksum was already verified
+linux_install() {
+  case $kind in
+    deb)  root apt-get update || warn "apt update had a problem, trying the install anyway"; root apt-get install -y "$1" ;;
+    rpm)  root dnf install -y "$1" ;;
+    suse) root zypper --non-interactive install --allow-unsigned-rpm "$1" ;;
+    arch) root pacman -S --needed --noconfirm "$1" ;;
+  esac
+}
 
-  if ! command -v tailscale >/dev/null; then
-    say "ติดตั้ง Tailscale"
-    curl -fsSL --proto '=https' -o "$TMP/tailscale.sh" https://tailscale.com/install.sh || die "ดาวน์โหลด Tailscale ไม่สำเร็จ"
+linux_ssh() {
+  if ! command -v sshd >/dev/null && [ ! -x /usr/sbin/sshd ]; then
+    if [ "$kind" = arch ]; then linux_install openssh; else linux_install openssh-server; fi
+  fi
+  if [ "$kind" = deb ]; then root systemctl enable --now ssh; else root systemctl enable --now sshd; fi
+}
+
+mac_ssh() {
+  sudo systemsetup -setremotelogin on >/dev/null 2>&1 || true
+  if ! listening 22; then
+    say "Open System Settings > General > Sharing and turn on Remote Login (this continues by itself)"
+    until listening 22; do sleep 2; done
+  fi
+}
+
+linux_apps() {
+  command -v systemctl >/dev/null || die "Only Linux with systemd is supported"
+  command -v curl >/dev/null || die "Install curl first"
+
+  if [ "$VPN" = 1 ] && ! command -v tailscale >/dev/null; then
+    say "Installing Tailscale"
+    curl -fsSL --proto '=https' -o "$TMP/tailscale.sh" https://tailscale.com/install.sh || die "Could not download Tailscale"
     sh "$TMP/tailscale.sh"
   fi
 
+  if   command -v apt-get >/dev/null; then kind=deb
+  elif command -v zypper  >/dev/null; then kind=suse
+  elif command -v dnf     >/dev/null; then kind=rpm
+  elif command -v pacman  >/dev/null; then kind=arch
+  else die "Unknown package manager on this Linux"; fi
+
   if ! command -v rustdesk >/dev/null; then
-    say "ติดตั้ง RustDesk $RD_VERSION"
-    local kind file sha
-    if   command -v apt-get >/dev/null; then kind=deb
-    elif command -v zypper  >/dev/null; then kind=suse
-    elif command -v dnf     >/dev/null; then kind=rpm
-    elif command -v pacman  >/dev/null; then kind=arch
-    else die "ไม่รู้จักตัวจัดการแพ็กเกจของ Linux ตัวนี้"; fi
+    say "Installing RustDesk $RD_VERSION"
+    local file sha
     case "$kind-$(uname -m)" in
       deb-x86_64)   file=x86_64.deb          sha=351ad84e10042e061170287ef5332c9fd8d2c8a41596441ea1fefbc452f4f26f ;;
       deb-aarch64)  file=aarch64.deb         sha=3d9e5f106b7844a306f6b7041075c47510693b62b3aff3b37d69edb99e5d2520 ;;
@@ -52,77 +88,94 @@ install_linux() {
       suse-x86_64)  file=0.x86_64-suse.rpm   sha=03f6b2d30f81b32af8fa905f79f3d09551d3e93a0796ba6b93790a3034ce8c36 ;;
       suse-aarch64) file=0.aarch64-suse.rpm  sha=5b969c0ac5f5bb86e039df7a401b685a3d31a6eddfa07527b9749370ff9c1ede ;;
       arch-x86_64)  file=0-x86_64.pkg.tar.zst sha=f77ae8e958b41cc395b74c5f64536761e961cb19c421642fae3fd443045a3501 ;;
-      *) die "RustDesk ไม่มีตัวติดตั้งสำหรับ $(uname -m) บนระบบนี้" ;;
+      *) die "RustDesk has no installer for $(uname -m) on this system" ;;
     esac
     local pkg="$TMP/rustdesk-$RD_VERSION-$file"
     fetch "$RD_URL/rustdesk-$RD_VERSION-$file" "$sha" "$pkg"
-    chmod 755 "$TMP"   # ให้ผู้ใช้ _apt อ่านไฟล์ได้
-    case $kind in
-      deb)  root apt-get update || warn "apt update มีปัญหา ลองติดตั้งต่อ"; root apt-get install -y "$pkg" ;;
-      rpm)  root dnf install -y "$pkg" ;;
-      suse) root zypper --non-interactive install --allow-unsigned-rpm "$pkg" ;;
-      arch) root pacman -U --noconfirm "$pkg" ;;
-    esac
+    chmod 755 "$TMP"   # so the _apt user can read the file
+    if [ $kind = arch ]; then root pacman -U --noconfirm "$pkg"; else linux_install "$pkg"; fi
   fi
-  root systemctl enable --now rustdesk
 
-  if ! tailscale ip -4 >/dev/null 2>&1; then
-    say "ล็อกอิน Tailscale: เปิดลิงก์ที่ขึ้นด้านล่าง"
+  if [ "$VPN" = 1 ] && ! tailscale ip -4 >/dev/null 2>&1; then
+    say "Log in to Tailscale: open the link below"
     root tailscale up
   fi
+}
 
-  say "ปิด sleep"
+linux_host() {
+  root systemctl enable --now rustdesk
+
+  say "Turning off sleep"
   root systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
 
-  if command -v firewall-cmd >/dev/null && root firewall-cmd --state >/dev/null 2>&1; then
+  if [ "$VPN" = 1 ] && command -v firewall-cmd >/dev/null && root firewall-cmd --state >/dev/null 2>&1; then
     local rule="rule family=ipv4 source address=100.64.0.0/10 port port=$PORT protocol=tcp accept"
     root firewall-cmd --permanent --add-rich-rule="$rule"
     root firewall-cmd --add-rich-rule="$rule"
   fi
 
   [ "$(systemctl get-default)" = graphical.target ] ||
-    warn "เครื่องนี้ไม่ได้เปิดหน้าจอเดสก์ท็อปตอนบูต RustDesk อาจไม่มีภาพให้ดู ถ้าใช้แค่คำสั่ง ให้ใช้ ssh ผ่านที่อยู่ Tailscale แทน"
+    warn "This computer does not start a desktop at boot, so RustDesk may have no screen to show. If you only need a command line, use SSH instead"
 }
 
-install_mac() {
-  [ "$(id -u)" != 0 ] || die "บน Mac ให้รันแบบไม่ใส่ sudo สคริปต์จะถามรหัสเอง"
+linux_moonlight() {
+  if [ "$(uname -m)" != x86_64 ]; then
+    warn "For Moonlight on $(uname -m), see the install instructions at https://github.com/moonlight-stream/moonlight-qt"
+    return
+  fi
+  local app="$HOME/.local/bin/Moonlight.AppImage" menu="$HOME/.local/share/applications"
+  [ ! -e "$app" ] || return 0
+  say "Installing Moonlight"
+  fetch "$ML_URL/Moonlight-6.2.0-x86_64.AppImage" 787b0dcbd42ae90620e76fb8d77d7c441ba6473a91c2d7fc3a0fc2466f992437 "$TMP/moonlight"
+  mkdir -p "$menu"
+  install -Dm755 "$TMP/moonlight" "$app"
+  printf '[Desktop Entry]\nType=Application\nName=Moonlight\nExec="%s"\nCategories=Game;\n' "$app" > "$menu/moonlight.desktop"
+}
 
-  if [ ! -d /Applications/Tailscale.app ]; then
-    say "ติดตั้ง Tailscale"
-    [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ] || die "Tailscale $TS_MAC_VERSION ต้องใช้ macOS 13 ขึ้นไป"
+# install_dmg APP URL SHA256: copies APP.app from the dmg into Applications
+install_dmg() {
+  [ ! -d "/Applications/$1.app" ] || return 0
+  say "Installing $1"
+  fetch "$2" "$3" "$TMP/$1.dmg"
+  hdiutil attach "$TMP/$1.dmg" -nobrowse -readonly -mountpoint "$TMP/dmg" >/dev/null
+  local copied=1
+  sudo ditto "$TMP/dmg/$1.app" "/Applications/$1.app" || copied=0
+  hdiutil detach "$TMP/dmg" >/dev/null
+  if [ $copied = 0 ]; then sudo rm -rf "/Applications/$1.app"; die "Could not copy $1"; fi
+}
+
+mac_apps() {
+  [ "$(id -u)" != 0 ] || die "On a Mac, run this without sudo. The script asks for the password itself"
+
+  if [ "$VPN" = 1 ] && [ ! -d /Applications/Tailscale.app ]; then
+    say "Installing Tailscale"
+    [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ] || die "Tailscale $TS_MAC_VERSION needs macOS 13 or later"
     fetch "https://pkgs.tailscale.com/stable/Tailscale-$TS_MAC_VERSION-macos.pkg" "$TS_MAC_SHA" "$TMP/tailscale.pkg"
     sudo installer -pkg "$TMP/tailscale.pkg" -target /
   fi
 
-  if [ ! -d /Applications/RustDesk.app ]; then
-    say "ติดตั้ง RustDesk $RD_VERSION"
-    local arch sha
-    if [ "$(uname -m)" = arm64 ]; then
-      arch=aarch64 sha=9ba7e31579d205f8e45aa2701f476f0bd42800f816a98167adec51202c98eb0a
-    else
-      arch=x86_64  sha=394f9951c073bc5c6e26a99fe91da84f97287fb4ba933f626bd1afeb90a0120c
-    fi
-    fetch "$RD_URL/rustdesk-$RD_VERSION-$arch.dmg" "$sha" "$TMP/rustdesk.dmg"
-    hdiutil attach "$TMP/rustdesk.dmg" -nobrowse -readonly -mountpoint "$TMP/dmg" >/dev/null
-    local copied=1
-    sudo ditto "$TMP/dmg/RustDesk.app" /Applications/RustDesk.app || copied=0
-    hdiutil detach "$TMP/dmg" >/dev/null
-    if [ $copied = 0 ]; then sudo rm -rf /Applications/RustDesk.app; die "คัดลอก RustDesk ไม่สำเร็จ"; fi
+  if [ "$(uname -m)" = arm64 ]; then
+    install_dmg RustDesk "$RD_URL/rustdesk-$RD_VERSION-aarch64.dmg" 9ba7e31579d205f8e45aa2701f476f0bd42800f816a98167adec51202c98eb0a
+  else
+    install_dmg RustDesk "$RD_URL/rustdesk-$RD_VERSION-x86_64.dmg" 394f9951c073bc5c6e26a99fe91da84f97287fb4ba933f626bd1afeb90a0120c
   fi
 
-  say "Tailscale: ในหน้าต่างที่เปิดขึ้น ให้กดอนุญาต VPN/system extension แล้วล็อกอิน (รอให้อัตโนมัติ)"
+  [ "$VPN" = 1 ] || return 0
+  say "Tailscale: in the window that opens, allow the VPN/system extension and log in (this continues by itself)"
   open -a Tailscale
   until tailscale_ip >/dev/null 2>&1; do sleep 2; done
+}
 
-  say "RustDesk: ในหน้าต่างที่เปิดขึ้น ให้ทำ 2 อย่าง (รอให้อัตโนมัติ)
-    1. กด Install เพื่อติดตั้ง service แล้วใส่รหัสผ่าน Mac
-    2. กด Configure ของ Accessibility และ Screen Recording แล้วเปิดสวิตช์ RustDesk"
+mac_host() {
+  say "RustDesk: do 2 things in the window that opens (this continues by itself)
+    1. Click Install to install the service, then enter your Mac password
+    2. Click Configure for Accessibility and for Screen Recording, and turn on RustDesk in both"
   open -a RustDesk
   until [ -f /Library/LaunchDaemons/com.carriez.RustDesk_service.plist ] &&
         [ -f /Library/LaunchAgents/com.carriez.RustDesk_server.plist ]; do sleep 2; done
-  read -r -p "เปิดสวิตช์ครบแล้วกด Enter: "
+  read -r -p "Press Enter once both are on: "
 
-  say "ปิด sleep ตอนเสียบปลั๊ก"
+  say "Turning off sleep while plugged in"
   sudo pmset -c sleep 0
 }
 
@@ -130,10 +183,10 @@ tailscale_ip() {
   if [ "$OS" = Darwin ]; then /Applications/Tailscale.app/Contents/MacOS/Tailscale ip -4; else tailscale ip -4; fi
 }
 
-# set_opt KEY VALUE: ตั้งค่าแล้วอ่านกลับมาเทียบ เพราะ RustDesk ไม่แจ้งเมื่อบันทึกไม่สำเร็จ
+# set_opt KEY VALUE: sets it and reads it back, because RustDesk does not report a failed save
 set_opt() {
   root "$RD" --option "$1" "$2" >/dev/null 2>&1 || true
-  root "$RD" --option "$1" 2>/dev/null | grep -qxF -- "$2" || die "ตั้งค่า RustDesk ไม่สำเร็จ: $1"
+  root "$RD" --option "$1" 2>/dev/null | grep -qxF -- "$2" || die "Could not save RustDesk setting: $1"
 }
 
 uses_wayland() {
@@ -144,54 +197,123 @@ uses_wayland() {
   return 1
 }
 
-listening() { if [ "$OS" = Darwin ]; then nc -z 127.0.0.1 $PORT; else (exec 3<>/dev/tcp/127.0.0.1/$PORT); fi 2>/dev/null; }
+listening() { if [ "$OS" = Darwin ]; then nc -z 127.0.0.1 "$1"; else (exec 3<>"/dev/tcp/127.0.0.1/$1"); fi 2>/dev/null; }
 
 configure_rustdesk() {
-  say "ตั้งค่า RustDesk"
+  say "Setting up RustDesk"
   PASSWORD=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
   local i
-  for i in {1..30}; do   # service เพิ่งเริ่ม อาจยังไม่พร้อมรับคำสั่ง
+  for i in {1..30}; do   # the service has just started and may not be ready
     if root "$RD" --password "$PASSWORD" 2>&1 | grep -q 'Done!'; then break; fi
-    [ "$i" -lt 30 ] || die "ตั้งรหัสผ่านไม่สำเร็จ ให้ล็อกอินเข้าหน้าเดสก์ท็อปของเครื่องนี้ก่อน แล้วรันใหม่"
+    [ "$i" -lt 30 ] || die "Could not set the password. Log in to the desktop on this computer first, then run this again"
     sleep 2
   done
-  # จำกัด IP ก่อนเปิดพอร์ต จะได้ไม่มีช่วงที่คนใน LAN ต่อเข้ามาได้
-  set_opt whitelist "$TAILNET"
   set_opt verification-method use-permanent-password
   if [ "$OS" = Linux ] && uses_wayland; then
     set_opt allow-drm-capture Y
     WAYLAND=1
   fi
-  set_opt direct-server Y
-  for i in {1..15}; do listening && return; sleep 1; done
-  die "RustDesk ไม่ได้เปิดพอร์ต $PORT"
+  if [ "$VPN" = 1 ]; then
+    # restrict IPs before opening the port, so nobody on the LAN can connect in between
+    set_opt whitelist "$TAILNET"
+    set_opt direct-server Y
+    for i in {1..15}; do if listening $PORT; then break; fi; sleep 1; done
+    listening $PORT || die "RustDesk did not open port $PORT"
+    ADDRESS=$(tailscale_ip | head -n1)
+    [ -n "$ADDRESS" ] || die "Tailscale has no IP address yet"
+  else
+    set_opt direct-server N      # direct IP connections are not encrypted, so keep them off without Tailscale
+    set_opt whitelist 0.0.0.0    # RustDesk treats this as allow all
+    ADDRESS=$(root "$RD" --get-id 2>/dev/null | grep -oE '^[0-9]+$' | tail -n1) || true
+    [ -n "$ADDRESS" ] || die "RustDesk has no ID yet. Check the internet connection and run this again"
+  fi
 }
 
 OS=$(uname -s)
 WAYLAND=0
 case $OS in
-  Linux)  install_linux; RD=/usr/bin/rustdesk ;;
-  Darwin) install_mac;   RD=/Applications/RustDesk.app/Contents/MacOS/RustDesk ;;
-  *) die "ไม่รองรับ $OS (Windows ให้ใช้ install-windows.cmd)" ;;
+  Linux)  RD=/usr/bin/rustdesk ;;
+  Darwin) RD=/Applications/RustDesk.app/Contents/MacOS/RustDesk ;;
+  *) die "$OS is not supported (on Windows, use install-windows.cmd)" ;;
 esac
-configure_rustdesk
-IP=$(tailscale_ip | head -n1)
-[ -n "$IP" ] || die "Tailscale ยังไม่มีที่อยู่ IP"
 
+cat <<'END'
+
+What will you use this computer for?
+  1 = Let other computers connect to it for work
+  3 = Control other computers, or play games from them
+(Option 2, streaming games from this computer, is only available on Windows 11)
+END
+ask "Type 1 or 3 and press Enter: " "1 3"; MODE=$ANSWER
+
+cat <<'END'
+
+How should your computers connect? (Pick the same option on every computer)
+  1 = Tailscale (private VPN): safer and more stable, and you can play games away from home
+  2 = No VPN: connect with a RustDesk ID. Games only work on the same local network
+END
+ask "Type 1 or 2 and press Enter: " "1 2"; VPN=$ANSWER
+SSH=n
+if [ "$MODE" = 1 ]; then ask "Turn on SSH, to run commands from another computer? (y/n): " "y Y n N"; SSH=$ANSWER; fi
+
+if [ "$OS" = Darwin ]; then mac_apps; else linux_apps; fi
+
+if [ "$MODE" = 3 ]; then
+  if [ "$OS" = Darwin ]; then
+    install_dmg Moonlight "$ML_URL/Moonlight-6.2.0.dmg" 43617e5210d53968fcfb4a46526d1625a9056c6fe97e731673c31193dae776fc
+  else
+    linux_moonlight
+  fi
+  cat <<'END'
+
+=============== Ready to use ===============
+Work:   open RustDesk > enter the address or ID you wrote down > Connect > enter the password
+SSH:    use the command shown on the other computer when its setup finished
+Games (pair once, the first time):
+ 1. Open Moonlight > click + > enter the address > click the computer to get a 4-digit PIN
+ 2. In a browser, open https://ADDRESS:47990/pin and continue past the certificate warning
+ 3. Log in as sunshine with the same password, then enter the PIN
+END
+  exit 0
+fi
+
+if [ "$OS" = Darwin ]; then mac_host; else linux_host; fi
+configure_rustdesk
+if [[ $SSH == [yY] ]]; then
+  say "Turning on SSH"
+  if [ "$OS" = Darwin ]; then mac_ssh; else linux_ssh; fi
+fi
+
+if [ "$VPN" = 1 ]; then LABEL="Address:  "; else LABEL="ID:       "; fi
 cat <<END
 
-=============== พร้อมใช้งาน ===============
-  ที่อยู่:    $IP
-  รหัสผ่าน:  $PASSWORD
-===========================================
-จดรหัสไว้ตอนนี้ จะไม่แสดงอีก (รันสคริปต์ซ้ำ = ได้รหัสใหม่)
-
-ยังต้องทำเอง:
- 1. ในหน้าเว็บที่เปิดขึ้น ($ADMIN_URL)
-    กด ... ท้ายชื่อเครื่อง $(uname -n) > Disable key expiry
-    ไม่อย่างนั้นเครื่องจะหลุดจาก Tailscale เมื่อครบอายุ และต้องมาล็อกอินที่หน้าเครื่อง
- 2. ลองต่อจากเครื่องอื่น แล้วรีสตาร์ตเครื่องนี้และลองอีกครั้ง ก่อนออกห่างจากเครื่อง
+=============== Ready to use ===============
+  $LABEL $ADDRESS
+  Password:  $PASSWORD
+============================================
+Write the password down now. It will not be shown again (running this again sets a new one).
 END
-if [ $WAYLAND = 1 ]; then echo " 3. เครื่องนี้ใช้ Wayland ซึ่ง RustDesk ยังรองรับแบบทดลอง ถ้าจอดำให้ดูหัวข้อ Wayland ใน README"; fi
-if [ "$OS" = Darwin ]; then open "$ADMIN_URL"
-elif [ "$(id -u)" != 0 ] && command -v xdg-open >/dev/null; then xdg-open "$ADMIN_URL" >/dev/null 2>&1 & fi
+if [[ $SSH == [yY] ]]; then
+  SSH_USER=${SUDO_USER:-$(id -un)}
+  if [ "$VPN" = 1 ]; then
+    echo "
+SSH:  ssh $SSH_USER@$ADDRESS   (use the password of your account on this computer, not the one above)"
+  else
+    echo "
+SSH from another computer (use the password of your account on this computer, not the one above):
+ 1. In RustDesk, enter the ID > click the arrow next to Connect > TCP tunneling
+ 2. Local port 2222, Remote host localhost, Remote port 22 > Add, and keep that window open
+ 3. ssh -p 2222 $SSH_USER@localhost"
+  fi
+fi
+echo "
+Still to do:
+ - Connect from another computer, restart this one, then connect again before you leave it unattended"
+if [ $WAYLAND = 1 ]; then echo " - This computer uses Wayland, which RustDesk only supports experimentally. If the screen is black, see Wayland in the README"; fi
+if [ "$VPN" = 1 ]; then
+  echo " - On the web page that opens ($ADMIN_URL),
+   click ... next to $(uname -n) > Disable key expiry
+   Otherwise this computer drops off Tailscale when its key expires, and you have to log in at the computer itself"
+  if [ "$OS" = Darwin ]; then open "$ADMIN_URL"
+  elif [ "$(id -u)" != 0 ] && command -v xdg-open >/dev/null; then xdg-open "$ADMIN_URL" >/dev/null 2>&1 & fi
+fi

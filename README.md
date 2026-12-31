@@ -9,16 +9,34 @@
 
 Use this only on computers you own, or where the owner has given permission.
 
-## 1. Install: one program for every computer
+## 1. Install
 
 Set up a computer you want to control while you are sitting at it and logged in to its desktop.
 
-Windows 10/11 (64-bit): double-click `install-windows.cmd` and click Yes.
-If you see "Windows protected your PC", click More info > Run anyway, or paste this into PowerShell:
+### With the app (Windows, Ubuntu, Debian)
 
-```powershell
-iwr https://raw.githubusercontent.com/Ezpayplus1/rustail-remote/HEAD/install-windows.cmd -UseBasicParsing -OutFile $env:TEMP\rs.cmd; & $env:TEMP\rs.cmd
+The app opens a page in your browser where you set up the computer and open your other ones. No terminal needed.
+
+| System | Download | Then |
+|---|---|---|
+| Windows 10/11 (64-bit) | [Rustail-Remote.exe](https://github.com/Ezpayplus1/rustail-remote/raw/HEAD/Rustail-Remote.exe) | Double-click it. If you see "Windows protected your PC", click More info > Run anyway |
+| Ubuntu/Debian (64-bit Intel/AMD) | [rustail-remote.deb](https://github.com/Ezpayplus1/rustail-remote/raw/HEAD/rustail-remote.deb) | Double-click it and click Install, then open Rustail Remote from the app menu |
+
+Answer the questions on the page and click "Set up this computer". Your system asks for permission before anything changes.
+
+- My computers lists the computers on your Tailscale by itself. Use Add for the ones you reach by RustDesk ID
+- Connect opens RustDesk. Play opens Moonlight, and Pair is for the first time you play on a gaming PC
+- This computer shows its address or ID, and has buttons to set a new password, turn SSH on or off, and change, reinstall or remove the setup
+
+The page only works on the computer it runs on. The app quits by itself shortly after you close the page.
+
+If double-clicking the .deb does nothing, install it from a terminal in the download folder:
+
+```bash
+sudo apt install ./rustail-remote.deb
 ```
+
+### From a terminal (Mac, other Linux, Windows on ARM)
 
 macOS 13 or later, and Linux with systemd (Debian/Ubuntu, Fedora, openSUSE, Arch): paste this into Terminal:
 
@@ -26,7 +44,13 @@ macOS 13 or later, and Linux with systemd (Debian/Ubuntu, Fedora, openSUSE, Arch
 bash <(curl -fsSL https://raw.githubusercontent.com/Ezpayplus1/rustail-remote/HEAD/install.sh)
 ```
 
-Then answer the questions in the menu.
+Windows: double-click `install-windows.cmd` and click Yes, or paste this into PowerShell:
+
+```powershell
+iwr https://raw.githubusercontent.com/Ezpayplus1/rustail-remote/HEAD/install-windows.cmd -UseBasicParsing -OutFile $env:TEMP\rs.cmd; & $env:TEMP\rs.cmd
+```
+
+Both ways ask the same questions.
 
 ### Question 1: what will you use this computer for?
 
@@ -52,13 +76,13 @@ Pick the same option on every computer.
 
 You only get this question if you chose 1 or 2 in question 1.
 
-To switch to another connection method later, run the program again and choose differently.
+To switch to another connection method later, click Change setup in the app, or run the terminal program again.
 
 Phones do not need this program. Install the Tailscale, RustDesk and Moonlight apps instead (for RustDesk on Android, download the `.apk` from <https://github.com/rustdesk/rustdesk/releases>).
 
 On a computer that accepts connections, setup ends by showing an address or ID and a password. Write them down, then:
 
-1. If you use Tailscale: on the web page the script opens (<https://login.tailscale.com/admin/machines>), click ... next to this computer > **Disable key expiry**. If you skip this, the computer drops off Tailscale when its key expires.
+1. If you use Tailscale: on the Tailscale page (<https://login.tailscale.com/admin/machines>), click ... next to this computer > **Disable key expiry**. If you skip this, the computer drops off Tailscale when its key expires.
 2. Connect from another computer, restart this one, then connect again before you leave it unattended.
 
 ## 2. Remote work
@@ -95,7 +119,7 @@ Do not open port 22 on your router to the internet. Strangers will try to guess 
 In Moonlight, use the 100.x.x.x address with Tailscale, or the local network address (such as 192.168.x.x) without it.
 The program shows the right one when it finishes setting up the gaming PC.
 
-Pair each device once:
+In the app, click Pair and follow the steps. To do it by hand, once per device:
 
 1. Open Moonlight > click + > enter the address > click the computer to get a 4-digit PIN
 2. In a browser, open `https://ADDRESS:47990/pin` and continue past the certificate warning
@@ -132,8 +156,14 @@ sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.
 - **"Your IP is blocked by the peer":** that computer is set up for Tailscale. Use its 100.x.x.x address, or run the program on it again and choose no VPN
 - **Mac shows a picture but ignores clicks, or the screen is black:** in System Settings > Privacy & Security, turn on RustDesk under both Accessibility and Screen Recording
 - **Mac after a restart:** with FileVault on, someone has to enter the password at the Mac before you can connect. Also turn on "Launch Tailscale at login" in Tailscale
-- **Moonlight does not open on Linux:** install the `fuse3` and `libopengl0` packages (Debian/Ubuntu names)
+- **Moonlight does not open on Linux:** on Debian/Ubuntu the setup installs what it needs. Elsewhere, install the `fuse3` and `libopengl0` packages (Debian/Ubuntu names, yours may differ)
 - **Laptop:** closing the lid may still put it to sleep, so leave it open
 - **Black screen on Linux with Wayland:** in RustDesk, go to Settings > General and turn on "Use DRM screen capture", or pick an X11/Xorg session when you log in
 - **Fedora/RHEL with SELinux on:** if you can connect but not control it, see <https://rustdesk.com/docs/en/client/linux/>
 - **Controlling an Android device:** this works, but you have to allow it on the device every time the app is opened. An iPhone or iPad cannot be controlled
+- **The app says it has closed:** open Rustail Remote again from its icon
+- **Windows or an antivirus blocks the app:** it is not signed with a paid certificate. Use `install-windows.cmd` instead, or build the app yourself from this repository
+
+## Building the app
+
+`build.sh` builds both downloads on Linux with Go and `dpkg-deb`. The app runs the same `install.sh` and `install-windows.cmd` as the terminal way.

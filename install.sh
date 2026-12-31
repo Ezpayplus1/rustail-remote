@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Sets up remote access, game streaming and SSH on macOS and Linux. Run: bash install.sh, then choose from the menu.
+# The Rustail Remote app runs it as root without the menu: install.sh ACTION [MODE VPN SSH]
 set -euo pipefail
 
 RD_VERSION=1.5.5
@@ -39,11 +40,38 @@ fetch() {
 # linux_install PACKAGE: a package name, or a deb/rpm file whose checksum was already verified
 linux_install() {
   case $kind in
-    deb)  root apt-get update || warn "apt update had a problem, trying the install anyway"; root apt-get install -y "$1" ;;
+    deb)  root apt-get -o DPkg::Lock::Timeout=300 update || warn "apt update had a problem, trying the install anyway"; root apt-get -o DPkg::Lock::Timeout=300 install -y "$1" ;;
     rpm)  root dnf install -y "$1" ;;
     suse) root zypper --non-interactive install --allow-unsigned-rpm "$1" ;;
     arch) root pacman -S --needed --noconfirm "$1" ;;
   esac
+}
+
+linux_kind() {
+  if   command -v apt-get >/dev/null; then kind=deb
+  elif command -v zypper  >/dev/null; then kind=suse
+  elif command -v dnf     >/dev/null; then kind=rpm
+  elif command -v pacman  >/dev/null; then kind=arch
+  else die "Unknown package manager on this Linux"; fi
+}
+
+# linux_remove [wipe]: removes RustDesk, and with wipe also its settings, passwords and saved computers
+linux_remove() {
+  say "Removing RustDesk"
+  if command -v rustdesk >/dev/null; then
+    case $kind in
+      deb)  root apt-get -o DPkg::Lock::Timeout=300 purge -y rustdesk ;;
+      rpm)  root dnf remove -y rustdesk ;;
+      suse) root zypper --non-interactive remove rustdesk ;;
+      arch) root pacman -R --noconfirm rustdesk ;;
+    esac
+  fi
+  if [ "${1:-}" = wipe ]; then
+    local home
+    home=$(getent passwd "${PKEXEC_UID:-$(id -u)}" | cut -d: -f6)
+    [ -n "$home" ] || die "Could not find the home folder"
+    root rm -rf /root/.config/rustdesk "$home/.config/rustdesk"
+  fi
 }
 
 linux_ssh() {
@@ -71,12 +99,7 @@ linux_apps() {
     sh "$TMP/tailscale.sh"
   fi
 
-  if   command -v apt-get >/dev/null; then kind=deb
-  elif command -v zypper  >/dev/null; then kind=suse
-  elif command -v dnf     >/dev/null; then kind=rpm
-  elif command -v pacman  >/dev/null; then kind=arch
-  else die "Unknown package manager on this Linux"; fi
-
+  linux_kind
   if ! command -v rustdesk >/dev/null; then
     say "Installing RustDesk $RD_VERSION"
     local file sha
@@ -123,7 +146,10 @@ linux_moonlight() {
     warn "For Moonlight on $(uname -m), see the install instructions at https://github.com/moonlight-stream/moonlight-qt"
     return
   fi
+  # the AppImage needs these two to start
+  if [ "$kind" = deb ]; then root apt-get -o DPkg::Lock::Timeout=300 install -y fuse3 libopengl0; fi
   local app="$HOME/.local/bin/Moonlight.AppImage" menu="$HOME/.local/share/applications"
+  if [ "$(id -u)" = 0 ]; then app=/usr/local/bin/Moonlight.AppImage menu=/usr/local/share/applications; fi
   [ ! -e "$app" ] || return 0
   say "Installing Moonlight"
   fetch "$ML_URL/Moonlight-6.2.0-x86_64.AppImage" 787b0dcbd42ae90620e76fb8d77d7c441ba6473a91c2d7fc3a0fc2466f992437 "$TMP/moonlight"
@@ -237,6 +263,27 @@ case $OS in
   *) die "$OS is not supported (on Windows, use install-windows.cmd)" ;;
 esac
 
+if [ $# -gt 0 ]; then
+  [ "$OS" = Linux ] || die "The app only supports Linux and Windows"
+  export DEBIAN_FRONTEND=noninteractive
+  ACTION=$1 MODE=${2:-} VPN=${3:-} SSH=${4:-n}
+  linux_kind
+  case $ACTION in
+    setup)     ;;
+    reinstall) linux_remove ;;
+    remove)    linux_remove; exit 0 ;;
+    wipe)      linux_remove wipe; exit 0 ;;
+    ssh-on)    say "Turning on SSH"; linux_ssh; exit 0 ;;
+    ssh-off)
+      say "Turning off SSH"
+      for unit in ssh.socket ssh.service sshd.socket sshd.service; do
+        if systemctl cat "$unit" >/dev/null 2>&1; then root systemctl disable --now "$unit"; fi
+      done
+      exit 0 ;;
+    *) die "Unknown action: $ACTION" ;;
+  esac
+  [[ $MODE == [13] && $VPN == [12] && $SSH == [yn] ]] || die "Bad options: $*"
+else
 cat <<'END'
 
 What will you use this computer for?
@@ -255,6 +302,7 @@ END
 ask "Type 1 or 2 and press Enter: " "1 2"; VPN=$ANSWER
 SSH=n
 if [ "$MODE" = 1 ]; then ask "Turn on SSH, to run commands from another computer? (y/n): " "y Y n N"; SSH=$ANSWER; fi
+fi
 
 if [ "$OS" = Darwin ]; then mac_apps; else linux_apps; fi
 

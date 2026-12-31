@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rustail Remote</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#eef1ee, #131715); --card: light-dark(#fff, #1c221f); --ink: light-dark(#17211c, #e8eeea);
+  --soft: light-dark(#5a6a61, #9aaba1); --line: light-dark(#d7ded9, #323b36);
+  --go: light-dark(#0b6b46, #5ccf9b); --on-go: light-dark(#fff, #06231a); --tint: light-dark(#e3f1ea, #1d3329);
+  --bad: light-dark(#a92b1d, #ff9d8f); --bad-tint: light-dark(#fbe9e6, #3a1f1b);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+main { max-width: 46rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; display: flex; flex-direction: column; gap: 1rem; }
+header { display: flex; align-items: center; gap: .7rem; padding: .25rem; }
+header svg { width: 2rem; height: 2rem; flex: none; }
+h1 { font-size: 1.25rem; margin: 0; }
+h2 { font-size: 1.1rem; margin: 0; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1.25rem; }
+.head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .75rem; }
+.soft { color: var(--soft); } p { margin: .4rem 0; } .small { font-size: .9rem; }
+button, .button { font: inherit; font-weight: 600; min-height: 2.6rem; padding: .4rem 1rem; border-radius: 9px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+button:hover, .button:hover { border-color: var(--soft); }
+.go { background: var(--go); border-color: var(--go); color: var(--on-go); }
+.bad { color: var(--bad); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; padding: .8rem 0; border-top: 1px solid var(--line); }
+li .who { flex: 1 1 11rem; min-width: 0; overflow-wrap: anywhere; } li b { display: block; }
+.dot::before { content: ""; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--soft); margin-right: .4rem; }
+.dot.on::before { background: var(--go); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1.25rem; margin: 0 0 1rem; align-items: center; }
+dt { color: var(--soft); } dd { margin: 0; display: flex; flex-wrap: wrap; gap: .4rem .75rem; align-items: center; overflow-wrap: anywhere; }
+dd button { min-height: 2rem; padding: .1rem .7rem; font-size: .9rem; }
+.big { font: 600 1.35rem/1.3 ui-monospace, Consolas, monospace; letter-spacing: .02em; }
+code { font-family: ui-monospace, Consolas, monospace; }
+fieldset { border: 0; padding: 0; margin: 0 0 1.1rem; } legend { font-weight: 600; padding: 0; margin-bottom: .5rem; }
+.pick { display: flex; gap: .7rem; padding: .75rem .9rem; border: 1px solid var(--line); border-radius: 10px; margin-bottom: .5rem; cursor: pointer; }
+.pick:has(:checked) { border-color: var(--go); background: var(--tint); }
+.pick input { accent-color: var(--go); width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; flex: none; } .pick b { display: block; }
+label.field { display: block; margin-bottom: .8rem; font-weight: 600; }
+label.field input { display: block; width: 100%; font: inherit; padding: .55rem .7rem; margin-top: .25rem; border-radius: 9px; border: 1px solid var(--soft); background: var(--bg); color: var(--ink); }
+.note a:not(.button) { color: var(--go); }
+details { margin-bottom: 1rem; }
+.note { border-radius: 10px; padding: .8rem 1rem; background: var(--tint); margin-bottom: 1rem; } .note.err { background: var(--bad-tint); color: var(--bad); }
+pre { max-height: 16rem; overflow: auto; background: var(--bg); border-radius: 9px; padding: .75rem; font: .8rem/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+summary { cursor: pointer; color: var(--soft); }
+progress { width: 100%; accent-color: var(--go); margin: .75rem 0; }
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); width: min(30rem, calc(100vw - 2rem)); padding: 1.25rem; }
+dialog::backdrop { background: rgb(0 0 0 / .5); } dialog h2 { margin-bottom: .75rem; } dialog .row { justify-content: flex-end; margin-top: 1rem; }
+</style>
+<main>
+  <header>
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0b6b46"/><rect x="11" y="15" width="42" height="27" rx="4" fill="none" stroke="#fff" stroke-width="4"/><path d="M24 51h16" stroke="#fff" stroke-width="4" stroke-linecap="round"/><path d="M27 22l12 6.500-12 6.500z" fill="#8ff0c2"/></svg>
+    <h1>Rustail Remote</h1>
+  </header>
+  <div id="closed" class="note err" role="alert" hidden>The app has closed. Open Rustail Remote again from its icon.</div>
+  <div id="error" class="note err" role="alert" hidden></div>
+
+  <section id="others" aria-labelledby="h-others" hidden>
+    <div class="head"><h2 id="h-others">My computers</h2><button id="add">Add</button></div>
+    <ul id="list"></ul>
+    <p id="empty" class="soft">Nothing here yet. Computers on your Tailscale show up by themselves. For the rest, click Add and enter the RustDesk ID.</p>
+  </section>
+
+  <section id="this" aria-labelledby="h-this">
+    <div class="head"><h2 id="h-this">This computer</h2><span id="state" class="soft">Checking...</span></div>
+
+    <div id="working" hidden>
+      <p id="step" aria-live="polite"></p>
+      <progress aria-label="Working"></progress>
+      <p id="login" class="note" hidden>Log in to Tailscale to continue. <a class="button go" target="_blank" rel="noreferrer">Log in</a></p>
+      <p class="soft small">Your system may ask for permission. Keep this page open.</p>
+    </div>
+    <div id="done" hidden></div>
+    <details id="details" hidden><summary>Details</summary><pre id="log"></pre></details>
+
+    <div id="info" hidden>
+      <dl id="facts"></dl>
+      <div class="row" id="buttons"></div>
+    </div>
+
+    <form id="setup" hidden>
+      <fieldset><legend>What will you use this computer for?</legend>
+        <label class="pick"><input type="radio" name="mode" value="1" checked><span><b>Let me control it from elsewhere</b><span class="soft">For everyday work</span></span></label>
+        <label class="pick" id="mode2"><input type="radio" name="mode" value="2"><span><b>Control it and stream its games</b><span class="soft">For a Windows 11 gaming PC</span></span></label>
+        <label class="pick"><input type="radio" name="mode" value="3"><span><b>Only control other computers from it</b><span class="soft">Installs RustDesk and Moonlight, changes no other settings</span></span></label>
+      </fieldset>
+      <fieldset><legend>How should your computers connect?</legend>
+        <label class="pick"><input type="radio" name="vpn" value="1" checked><span><b>Tailscale</b><span class="soft">A private VPN. Safer, and games work away from home. Needs a free account.</span></span></label>
+        <label class="pick"><input type="radio" name="vpn" value="2"><span><b>RustDesk ID, no VPN</b><span class="soft">No account. Games only work on the same local network.</span></span></label>
+        <p class="soft small">Pick the same one on every computer.</p>
+      </fieldset>
+      <label class="pick" id="sshpick"><input type="checkbox" name="ssh"><span><b>Turn on SSH</b><span class="soft">Run commands on this computer from another one</span></span></label>
+      <p id="newpass" class="soft small" hidden>This sets a new password.</p>
+      <div class="row"><button class="go">Set up this computer</button><button type="button" id="cancel" hidden>Cancel</button></div>
+    </form>
+  </section>
+</main>
+
+<dialog id="edit" aria-labelledby="h-edit"><form>
+  <h2 id="h-edit">Add a computer</h2>
+  <label class="field">Name <input name="name" required maxlength="50" autocomplete="off"></label>
+  <label class="field">RustDesk ID or address <input name="addr" required autocomplete="off"></label>
+  <label class="field">Game address (optional) <input name="game" autocomplete="off" placeholder="192.168.1.50"></label>
+  <p class="soft small">Fill in the game address only for a gaming PC. Its setup shows the address to use.</p>
+  <p class="bad" role="alert"></p>
+  <div class="row"><button type="button" class="close">Cancel</button><button class="go">Save</button></div>
+</form></dialog>
+
+<dialog id="ask" aria-labelledby="h-ask"><form>
+  <h2 id="h-ask"></h2><p></p>
+  <label class="pick"><input type="checkbox"><span><b>Also delete RustDesk settings</b><span class="soft">Passwords and the computers saved in RustDesk. This cannot be undone.</span></span></label>
+  <div class="row"><button type="button" class="close">Cancel</button><button class="go"></button></div>
+</form></dialog>
+
+<dialog id="pin" aria-labelledby="h-pin"><form>
+  <h2 id="h-pin">Pair for games</h2>
+  <p>Moonlight is waiting for this PIN:</p><p class="big"></p>
+  <p>On the web page that opened, continue past the certificate warning, log in as <code>sunshine</code> with that computer's password, and enter the PIN.</p>
+  <div class="row"><a class="button" target="_blank" rel="noreferrer">Open the page again</a><button type="button" class="close go">Done</button></div>
+</form></dialog>
+
+<script>
+const $ = s => document.querySelector(s), token = location.hash.slice(1)
+let info = null, job = null, editing = false
+
+function el(tag, props = {}, ...kids) {
+  const e = Object.assign(document.createElement(tag), props)
+  e.append(...kids)
+  return e
+}
+const btn = (text, onclick, cls = '') => el('button', { type: 'button', textContent: text, onclick, className: cls })
+const show = (s, on) => { $(s).hidden = !on }
+
+async function api(path, body) {
+  const r = await fetch('/api/' + path, { headers: { 'X-Token': token }, ...(body && { method: 'POST', body: JSON.stringify(body) }) })
+  const data = await r.json()
+  if (!r.ok) throw Error(data.error)
+  return data
+}
+function guard(fn) {
+  return async (...a) => {
+    show('#error', false)
+    try { await fn(...a) } catch (e) { $('#error').textContent = e.message; show('#error', true); $('#error').scrollIntoView({ block: 'nearest' }) }
+  }
+}
+function copy(text) {
+  const b = btn('Copy', async () => { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500) })
+  return b
+}
+
+const refresh = guard(async () => {
+  const next = await api('status')
+  if (JSON.stringify(next) != JSON.stringify(info)) { info = next; render() } // a redraw would drop the keyboard focus
+})
+const run = guard(async (action, o = {}) => { editing = false; await api('run', { action, mode: '', vpn: '', ssh: '', ...o }) })
+const save = async list => { await api('machines', list); await refresh() }
+const start = guard(async (kind, addr) => {
+  const r = await api('open', { kind, addr })
+  if (kind == 'pair') { $('#pin .big').textContent = r.pin; $('#pin a').href = r.url; $('#pin').showModal() }
+})
+const mode = () => !info.hosting ? '3' : info.sunshine ? '2' : '1'
+const again = action => run(action, { mode: mode(), vpn: info.vpn || (!info.hosting && info.tailscale) ? '1' : '2', ssh: info.ssh && info.hosting ? 'y' : 'n' })
+
+function ask(title, text, button, wipe, then) {
+  const d = $('#ask')
+  d.querySelector('h2').textContent = title
+  d.querySelector('p').textContent = text
+  d.querySelector('.go').textContent = button
+  d.querySelector('.pick').hidden = !wipe
+  d.querySelector('input').checked = false
+  d.querySelector('form').onsubmit = e => { e.preventDefault(); d.close(); then(d.querySelector('input').checked) }
+  d.showModal()
+}
+
+function machine(m, i) {
+  const saved = i >= 0, li = el('li', {}, el('div', { className: 'who' },
+    el('b', { textContent: m.name }),
+    el('span', { className: saved ? 'soft small' : 'soft small dot' + (m.online ? ' on' : ''), textContent: saved ? m.addr : (m.online ? 'Online, ' : 'Offline, ') + m.addr })))
+  if (m.game) li.append(btn('Play', () => start('play', m.game)), btn('Pair', () => start('pair', m.game)))
+  const go = btn('Connect', () => start('connect', m.addr), 'go')
+  go.disabled = !saved && !m.online
+  li.append(go)
+  if (saved) li.append(btn('Edit', () => edit(i)), btn('Remove', () => ask('Remove ' + m.name + ' from this list?', 'Nothing changes on that computer.', 'Remove', false, guard(() => save(info.machines.filter((_, n) => n != i)))), 'bad'))
+  return li
+}
+function edit(i) {
+  const f = $('#edit form'), m = info.machines[i] || {}, err = $('#edit .bad')
+  $('#h-edit').textContent = i >= 0 ? 'Edit computer' : 'Add a computer'
+  for (const k of ['name', 'addr', 'game']) f.elements[k].value = m[k] || ''
+  err.textContent = ''
+  f.onsubmit = async e => {
+    e.preventDefault()
+    const v = Object.fromEntries(new FormData(f)), list = [...info.machines]
+    i >= 0 ? list[i] = v : list.push(v)
+    try { await save(list); $('#edit').close() } catch (x) { err.textContent = x.message }
+  }
+  $('#edit').showModal()
+}
+
+function fact(name, ...value) { $('#facts').append(el('dt', { textContent: name }), el('dd', {}, ...value)) }
+
+function render() {
+  if (!info) return
+  const busy = job?.running, ready = info.installed, addr = info.vpn ? info.tailscale : info.id, form = !busy && (!ready || editing)
+  show('#others', true)
+  $('#others').style.order = ready ? 0 : 2
+  $('#this').style.order = 1
+  $('#list').replaceChildren(...info.peers.map(p => machine(p, -1)), ...info.machines.map(machine))
+  show('#empty', !$('#list').children.length)
+
+  $('#state').textContent = busy ? 'Working' : !ready ? 'Not set up' : !info.hosting ? 'Controls others only' : addr ? 'Ready' : 'Not connected'
+  $('#state').className = 'soft dot' + (ready && !busy && (addr || !info.hosting) ? ' on' : '')
+  show('#setup', form); show('#info', !busy && ready && !editing)
+  show('#cancel', editing); show('#newpass', ready); show('#mode2', info.os == 'windows')
+
+  $('#facts').replaceChildren()
+  fact('Name', info.host)
+  if (info.hosting) {
+    fact(info.vpn ? 'Address' : 'ID', ...addr ? [el('span', { className: 'big', textContent: addr }), copy(addr)] : [info.vpn ? 'Tailscale is not connected' : 'No ID yet. Check the internet connection'])
+    fact('Password', 'Hidden', btn('Set a new one', () => ask('Set a new password?', 'The old one stops working, also for games. Devices already paired in Moonlight keep working.', 'Set new password', false, () => again('setup'))))
+    fact('Connects with', info.vpn ? 'Tailscale' : 'RustDesk ID')
+    if (info.ssh) {
+      const cmd = info.vpn ? `ssh ${info.user}@${addr}` : `ssh -p 2222 ${info.user}@localhost`
+      fact('SSH', el('code', { textContent: cmd }), copy(cmd), btn('Turn off', () => run('ssh-off')))
+      if (!info.vpn) fact('', el('span', { className: 'soft small', textContent: 'First, in RustDesk on the other computer: enter the ID, click the arrow next to Connect > TCP tunneling, and add local port 2222, remote host localhost, remote port 22.' }))
+    } else fact('SSH', 'Off', btn('Turn on', () => run('ssh-on')))
+  }
+  $('#buttons').replaceChildren(
+    btn('Change setup', () => { editing = true; preset(); render() }),
+    btn('Reinstall RustDesk', () => ask('Reinstall RustDesk?', 'This removes RustDesk, installs it again and sets a new password. If you are connected to this computer through RustDesk right now, you will be cut off.', 'Reinstall', false, () => again('reinstall'))),
+    btn('Remove RustDesk', () => ask('Remove RustDesk?', 'You will no longer be able to control this computer. Tailscale, SSH, games and sleep settings stay as they are. If you are connected through RustDesk right now, you will be cut off.', 'Remove', true, wipe => run(wipe ? 'wipe' : 'remove')), 'bad'))
+}
+function preset() {
+  const f = $('#setup')
+  f.mode.value = mode(); f.vpn.value = info.vpn ? '1' : '2'; f.ssh.checked = info.ssh
+  f.onchange()
+}
+
+function renderJob() {
+  const j = job, log = $('#log')
+  show('#working', j.running)
+  show('#details', j.lines?.length)
+  const steps = (j.lines || []).filter(l => l.startsWith('==> '))
+  $('#step').textContent = steps.length ? steps.at(-1).slice(4) : 'Waiting for permission'
+  show('#login', j.login)
+  if (j.login) $('#login a').href = j.login
+  log.textContent = (j.lines || []).join('\n'); log.scrollTop = log.scrollHeight
+
+  const box = $('#done'), res = j.result || {}
+  show('#done', !j.running && j.seq)
+  if (j.running || !j.seq) return
+  if (j.error) return box.replaceChildren(el('div', { className: 'note err', role: 'alert', textContent: j.error }))
+  if (!res.password) return box.replaceChildren(el('div', { className: 'note', textContent: 'Done.' }))
+  const note = el('div', { className: 'note' }, el('p', { textContent: 'Write this password down now. It will not be shown again.' }),
+    el('p', { className: 'row' }, el('span', { className: 'big', textContent: res.password }), copy(res.password)),
+    el('p', { textContent: 'Then connect from another computer, restart this one, and connect again before you leave it unattended.' }))
+  if (res.address) note.append(el('p', {}, 'On the ', el('a', { href: 'https://login.tailscale.com/admin/machines', target: '_blank', rel: 'noreferrer', textContent: 'Tailscale page' }), `, click ... next to ${info?.host || 'this computer'} > Disable key expiry. Otherwise it drops off Tailscale when its key expires.`))
+  box.replaceChildren(note)
+}
+
+$('#setup').onchange = () => show('#sshpick', $('#setup').mode.value != '3')
+$('#setup').onsubmit = e => {
+  e.preventDefault()
+  const f = e.target
+  run('setup', { mode: f.mode.value, vpn: f.vpn.value, ssh: f.ssh.checked && f.mode.value != '3' ? 'y' : 'n' })
+}
+$('#cancel').onclick = () => { editing = false; render() }
+$('#add').onclick = () => edit(-1)
+document.querySelectorAll('dialog .close').forEach(b => b.onclick = () => b.closest('dialog').close())
+
+const stream = new EventSource('/api/events?t=' + encodeURIComponent(token))
+stream.onmessage = e => {
+  const was = job
+  job = JSON.parse(e.data)
+  renderJob(); render()
+  if (was?.running && !job.running) refresh()
+}
+stream.onerror = () => { show('#closed', true); clearInterval(timer) }
+stream.onopen = () => show('#closed', false)
+const timer = setInterval(() => { if (!document.hidden && !job?.running && !$('dialog[open]')) refresh() }, 20000)
+refresh()
+</script>
+</html>

@@ -12,6 +12,7 @@ exit /b
 #>
 # Sets up remote access, game streaming and SSH on Windows. Double-click this file and choose from the menu.
 # The batch part at the top asks for admin rights, then hands this same file to PowerShell. Save it without a BOM and with CRLF line endings.
+# The Rustail Remote app runs the PowerShell part without the menu, with its choices in RS_ACTION, RS_MODE, RS_VPN and RS_SSH.
 $ErrorActionPreference = 'Stop'
 trap { Write-Host "`n[Error] $_" -ForegroundColor Red; exit 1 }
 $ProgressPreference = 'SilentlyContinue'   # the progress bar makes downloads very slow in 5.1
@@ -49,6 +50,33 @@ function Set-RdOption($Key, $Value) {
     if ((Invoke-RustDesk --option $Key) -ne $Value) { throw "Could not save RustDesk setting: $Key" }
 }
 
+function Enable-Ssh {
+    Say 'Turning on SSH (downloads from Windows Update, can take several minutes)'
+    if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
+        Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null
+    }
+    Set-Service sshd -StartupType Automatic
+    Start-Service sshd
+    # only accept connections from the local network and Tailscale
+    $from = @('LocalSubnet') + $Tailnet.Split(',')
+    if (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue) {
+        Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Enabled True -Profile Any -RemoteAddress $from
+    } else {
+        New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow -Profile Any -RemoteAddress $from | Out-Null
+    }
+}
+
+function Remove-RustDesk {
+    Say 'Removing RustDesk'
+    $app = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'RustDesk' -and $_.PSChildName -match '^\{[0-9A-Fa-f-]+\}$' } | Select-Object -First 1
+    if ($app) {
+        $p = Start-Process msiexec.exe -ArgumentList '/x', $app.PSChildName, '/qn', '/norestart' -Wait -PassThru
+        if ($p.ExitCode -notin 0, 3010) { throw "Removing RustDesk failed (exit code $($p.ExitCode))" }
+    }
+    if (Test-Path $Rd) { throw 'RustDesk is still installed. Remove it in Windows Settings > Apps, then try again' }
+}
+
 # PROCESSOR_ARCHITEW6432 is set when running in 32-bit PowerShell
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 switch ($arch) {
@@ -64,6 +92,25 @@ switch ($arch) {
 }
 if (-not [Environment]::Is64BitProcess) { throw 'Open the regular Windows PowerShell, not the (x86) one' }
 
+switch ($env:RS_ACTION) {
+    'reinstall' { Remove-RustDesk }
+    'remove'    { Remove-RustDesk; exit 0 }
+    'wipe' {
+        Remove-RustDesk
+        "$env:APPDATA\RustDesk", "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\RustDesk" |
+            Where-Object { Test-Path $_ } | ForEach-Object { Remove-Item $_ -Recurse -Force }
+        exit 0
+    }
+    'ssh-on'    { Enable-Ssh; exit 0 }
+    'ssh-off' {
+        Say 'Turning off SSH'
+        Stop-Service sshd
+        Set-Service sshd -StartupType Disabled
+        exit 0
+    }
+}
+
+if ($env:RS_ACTION) { $mode = $env:RS_MODE } else {
 Write-Host @'
 
 What will you use this computer for?
@@ -72,11 +119,16 @@ What will you use this computer for?
   3 = Control other computers, or play games from them
 '@
 $mode = Ask 'Type 1, 2 or 3 and press Enter' '1', '2', '3'
+}
 if ($mode -eq '2') {
     if ([Environment]::OSVersion.Version.Build -lt 22000) { throw 'Sunshine needs Windows 11 or later. Run this again and choose 1' }
     if ($arch -ne 'AMD64') { throw 'Sunshine cannot use the graphics card on Windows ARM yet. Run this again and choose 1' }
 }
 
+if ($env:RS_ACTION) {
+    $vpn = $env:RS_VPN -eq '1'
+    $ssh = $env:RS_SSH -eq 'y'
+} else {
 Write-Host @'
 
 How should your computers connect? (Pick the same option on every computer)
@@ -85,6 +137,7 @@ How should your computers connect? (Pick the same option on every computer)
 '@
 $vpn = (Ask 'Type 1 or 2 and press Enter' '1', '2') -eq '1'
 $ssh = $mode -ne '3' -and (Ask 'Turn on SSH, to run commands from another computer? (y/n)' 'y', 'n') -eq 'y'
+}
 
 if ($vpn -and -not (Test-Path $Ts)) {
     Say 'Installing Tailscale'
@@ -203,19 +256,7 @@ Games: run this program on the computer you will play on and choose 3 (on a phon
 
 $sshNote = ''
 if ($ssh) {
-    Say 'Turning on SSH (downloads from Windows Update, can take several minutes)'
-    if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) {
-        Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null
-    }
-    Set-Service sshd -StartupType Automatic
-    Start-Service sshd
-    # only accept connections from the local network and Tailscale
-    $from = @('LocalSubnet') + $Tailnet.Split(',')
-    if (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue) {
-        Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Enabled True -Profile Any -RemoteAddress $from
-    } else {
-        New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow -Profile Any -RemoteAddress $from | Out-Null
-    }
+    Enable-Ssh
     if ($vpn) {
         $sshNote = @"
 
@@ -251,6 +292,6 @@ if ($vpn) {
  - On the web page that opens, click ... next to $env:COMPUTERNAME > Disable key expiry
    Otherwise this computer drops off Tailscale when its key expires, and you have to log in at the computer itself
 "@
-    explorer.exe 'https://login.tailscale.com/admin/machines'
+    if (-not $env:RS_ACTION) { explorer.exe 'https://login.tailscale.com/admin/machines' }
 }
 exit 0

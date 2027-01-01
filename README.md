@@ -28,7 +28,7 @@ Answer the questions on the page and click "Set up this computer". Your system a
 - Connect opens RustDesk. Play opens Moonlight, and Pair is for the first time you play on a gaming PC
 - This computer shows its address or ID, and has buttons to set a new password, turn SSH on or off, and change, reinstall or remove the setup
 
-The page only works on the computer it runs on. The app quits by itself shortly after you close the page.
+The page only works on the computer it runs on. The app quits by itself a few minutes after you close the page.
 
 If double-clicking the .deb does nothing, install it from a terminal in the download folder:
 
@@ -117,7 +117,7 @@ Do not open port 22 on your router to the internet. Strangers will try to guess 
 ## 4. Games
 
 In Moonlight, use the 100.x.x.x address with Tailscale, or the local network address (such as 192.168.x.x) without it.
-The program shows the right one when it finishes setting up the gaming PC.
+The gaming PC shows the right one when setup finishes, and in the app as Game address.
 
 In the app, click Pair and follow the steps. To do it by hand, once per device:
 
@@ -134,7 +134,7 @@ For the smoothest picture:
 
 ## What the scripts change
 
-- A computer used for controlling others (choice 3) only gets the programs installed, with no other settings changed. The rest of this list is about computers that accept connections
+- A computer used for controlling others (choice 3) only gets the programs installed. If it was set up to accept RustDesk connections before, those are turned off. SSH stays as it was. The rest of this list is about computers that accept connections
 - Programs are installed and set to start with the computer. Ones you already have are not reinstalled
 - RustDesk only accepts the random permanent password
   - With Tailscale: only connections from Tailscale addresses are accepted, so **connecting by ID does not work**
@@ -142,6 +142,7 @@ For the smoothest picture:
 - SSH (if you turn it on) starts with the computer. On Windows it only accepts the local network and Tailscale; on Mac and Linux it keeps the system's own settings. Answering n on a later run does not turn off SSH that is already on
 - Sleep is turned off: on Windows and Mac only while plugged in, on Linux completely, even on battery
 - On a gaming PC, Sunshine accepts connections from both the local network and Tailscale, but a device has to be paired with the PIN and password first
+- The last choices are noted in `/etc/rustail-remote` (Linux) or `C:\ProgramData\rustail-remote.txt` (Windows), without the password, so the app can show them
 - You can run the program again, but every run sets a new password for RustDesk and Sunshine (devices that are already paired keep working)
 
 To turn sleep back on in Linux:

@@ -16,6 +16,8 @@ import (
 const (
 	osName    = "windows"
 	openLogin = false // the script opens it
+
+	rustdeskConf = `config\RustDesk2.toml`
 )
 
 var (
@@ -26,6 +28,7 @@ var (
 	programs  = os.Getenv("ProgramFiles")
 	tailscale = filepath.Join(programs, `Tailscale\tailscale.exe`)
 	sunshine  = filepath.Join(programs, `Sunshine\sunshine.exe`)
+	setupFile = filepath.Join(os.Getenv("ProgramData"), "rustail-remote.txt")
 	exitCode  = make(chan string, 1)
 )
 
@@ -38,9 +41,7 @@ func rustdesk() string   { return filepath.Join(programs, `RustDesk\rustdesk.exe
 func moonlight() string  { return filepath.Join(programs, `Moonlight Game Streaming\Moonlight.exe`) }
 func userName() string   { return os.Getenv("USERNAME") }
 
-func rustdeskConfig() string {
-	return filepath.Join(os.Getenv("APPDATA"), `RustDesk\config\RustDesk2.toml`)
-}
+func rustdeskSettings() string { return filepath.Join(configDir(), "RustDesk") }
 
 // runElevated starts a second copy of this program as admin (the UAC window), which sends its output back to us.
 func runElevated(o Options) error {
@@ -76,6 +77,9 @@ func runElevated(o Options) error {
 	}
 	if code != "0" {
 		return errors.New("It did not finish. See the details below")
+	}
+	if o.Action == "wipe" { // here and not in the admin copy, which may belong to another account
+		return os.RemoveAll(rustdeskSettings())
 	}
 	return nil
 }

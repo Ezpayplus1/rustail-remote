@@ -34,6 +34,7 @@ var page []byte
 var (
 	token   string
 	host    string // 127.0.0.1:port
+	pageURL string
 	viewers atomic.Int32
 	job     Job
 
@@ -65,9 +66,10 @@ type Status struct {
 	ID        string    `json:"id"`
 	SSH       bool      `json:"ssh"`
 	Sunshine  bool      `json:"sunshine"`
-	Moonlight bool      `json:"moonlight"`
+	Game      string    `json:"game"`      // address to enter in Moonlight for this gaming PC
 	Tailscale string    `json:"tailscale"` // this computer's Tailscale address, empty when not connected
 	Machines  []Machine `json:"machines"`
+	Problem   string    `json:"problem"` // why the saved computers cannot be read
 	Peers     []Peer    `json:"peers"`
 }
 
@@ -94,7 +96,6 @@ type Job struct {
 	sync.Mutex
 	Seq      int               `json:"seq"`
 	Running  bool              `json:"running"`
-	Action   string            `json:"action"`
 	Error    string            `json:"error"`
 	Login    string            `json:"login"` // Tailscale login link to open
 	Result   map[string]string `json:"result"`
@@ -102,14 +103,14 @@ type Job struct {
 	revision int
 }
 
-func (j *Job) start(o Options) bool {
+func (j *Job) start() bool {
 	j.Lock()
 	defer j.Unlock()
 	if j.Running {
 		return false
 	}
 	j.Seq, j.revision = j.Seq+1, j.revision+1
-	j.Running, j.Action, j.Error, j.Login = true, o.Action, "", ""
+	j.Running, j.Error, j.Login = true, "", ""
 	j.Result, j.Lines = map[string]string{}, []string{}
 	return true
 }
@@ -225,11 +226,34 @@ func parseTailscale(data []byte) (string, []Peer) {
 	return s.Self.TailscaleIPs[0], peers
 }
 
+// parseSetup tells if this computer accepts connections, and if it does so over Tailscale. It prefers the
+// scripts' own note. Computers set up before that existed only have RustDesk's settings.
+func parseSetup(note, conf string) (hosting, vpn bool) {
+	if f := strings.Fields(note); len(f) == 2 {
+		return f[0] != "3", f[1] == "1"
+	}
+	return strings.Contains(conf, "verification-method = 'use-permanent-password'") && !strings.Contains(conf, "stop-service = 'Y'"),
+		strings.Contains(conf, "direct-server = 'Y'")
+}
+
+// lanAddress is the address this computer uses towards the internet. Dialing UDP sends nothing.
+func lanAddress() string {
+	c, err := net.Dial("udp", "192.0.2.1:9")
+	if err != nil {
+		return ""
+	}
+	defer c.Close()
+	return c.LocalAddr().(*net.UDPAddr).IP.String()
+}
+
 func status() Status {
-	s := Status{OS: osName, User: userName(), Machines: loadMachines(), Peers: []Peer{}}
+	s := Status{OS: osName, User: userName(), Peers: []Peer{}}
+	var err error
+	if s.Machines, err = loadMachines(); err != nil {
+		s.Problem = err.Error()
+	}
 	s.Host, _ = os.Hostname()
 	s.Installed = exists(rustdesk())
-	s.Moonlight = exists(moonlight())
 	s.Sunshine = exists(sunshine)
 	s.SSH = listening("127.0.0.1:22", time.Second)
 	var wg sync.WaitGroup
@@ -242,12 +266,16 @@ func status() Status {
 		if id := output(rustdesk(), "--get-id"); regexp.MustCompile(`^\d+$`).MatchString(id) {
 			s.ID = id
 		}
-		// RustDesk keeps a copy of its settings where the user can read them
-		conf, _ := os.ReadFile(rustdeskConfig())
-		s.Hosting = strings.Contains(string(conf), "verification-method = 'use-permanent-password'")
-		s.VPN = strings.Contains(string(conf), "direct-server = 'Y'")
+		note, _ := os.ReadFile(setupFile)
+		conf, _ := os.ReadFile(filepath.Join(rustdeskSettings(), rustdeskConf))
+		s.Hosting, s.VPN = parseSetup(string(note), string(conf))
 	}
 	wg.Wait()
+	if s.Hosting && s.Sunshine {
+		if s.Game = s.Tailscale; !s.VPN {
+			s.Game = lanAddress()
+		}
+	}
 	for i := range s.Peers { // offer games only where Sunshine answers
 		if p := &s.Peers[i]; p.Game != "" {
 			wg.Add(1)
@@ -263,25 +291,35 @@ func status() Status {
 	return s
 }
 
-func machinesFile() string {
+func configDir() string {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		log.Fatal(err)
 	}
-	return filepath.Join(dir, "rustail-remote", "machines.json")
+	return dir
 }
 
-func loadMachines() []Machine {
+func machinesFile() string { return filepath.Join(configDir(), "rustail-remote", "machines.json") }
+
+func loadMachines() ([]Machine, error) {
 	list := []Machine{}
-	if data, err := os.ReadFile(machinesFile()); err == nil {
-		if err := json.Unmarshal(data, &list); err != nil {
-			log.Print(err)
-		}
+	data, err := os.ReadFile(machinesFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return list, nil
 	}
-	return list
+	if err == nil {
+		err = json.Unmarshal(data, &list)
+	}
+	if err != nil {
+		return []Machine{}, fmt.Errorf("Your saved computers cannot be read. Fix or delete %s (%v)", machinesFile(), err)
+	}
+	return list, nil
 }
 
 func saveMachines(list []Machine) error {
+	if _, err := loadMachines(); err != nil { // never replace a list we could not show
+		return err
+	}
 	for i := range list {
 		m := &list[i]
 		m.Name, m.Addr, m.Game = strings.TrimSpace(m.Name), strings.ReplaceAll(m.Addr, " ", ""), strings.TrimSpace(m.Game)
@@ -389,10 +427,15 @@ func handler() http.Handler {
 		var o Options
 		if json.NewDecoder(r.Body).Decode(&o) != nil || !o.valid() {
 			reply(w, nil, errors.New("Those options do not work on this computer"))
-		} else if !job.start(o) {
+		} else if !job.start() {
 			reply(w, nil, errors.New("Something is already running"))
 		} else {
-			go func() { job.finish(runElevated(o)) }()
+			go func() {
+				job.finish(runElevated(o))
+				if viewers.Load() == 0 { // the page was closed: bring it back, or the new password is lost
+					openPage()
+				}
+			}()
 			reply(w, "ok", nil)
 		}
 	})
@@ -442,6 +485,14 @@ func handler() http.Handler {
 	})
 }
 
+func openPage() {
+	if os.Getenv("RUSTAIL_NO_BROWSER") != "" {
+		fmt.Println(pageURL)
+	} else {
+		openURL(pageURL)
+	}
+}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "run" {
 		runChild(os.Args[2:])
@@ -456,22 +507,15 @@ func main() {
 	}
 	host = l.Addr().String()
 	go func() { log.Fatal(http.Serve(l, handler())) }()
-	url := "http://" + host + "/#" + token
-	if os.Getenv("RUSTAIL_NO_BROWSER") != "" {
-		fmt.Println(url)
-	} else {
-		openURL(url)
-	}
+	pageURL = "http://" + host + "/#" + token
+	openPage()
 
-	// Quit once the page has been closed for a while. The browser gets longer to open it the first time.
-	for idle, limit := 0, 120; idle < limit; time.Sleep(time.Second) {
+	// Quit once the page has been closed for two minutes. A browser can be slow to open it.
+	for idle := 0; idle < 120; time.Sleep(time.Second) {
 		idle++
 		job.Lock()
 		busy := job.Running
 		job.Unlock()
-		if viewers.Load() > 0 {
-			limit = 20
-		}
 		if busy || viewers.Load() > 0 {
 			idle = 0
 		}

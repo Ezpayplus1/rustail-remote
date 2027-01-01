@@ -25,15 +25,18 @@ $Tailnet = '100.64.0.0/10,fd7a:115c:a1e0::/48'   # Tailscale IP ranges
 $Rd = "$env:ProgramFiles\RustDesk\rustdesk.exe"
 $Ts = "$env:ProgramFiles\Tailscale\tailscale.exe"
 $SunDir = "$env:ProgramFiles\Sunshine"
+$SetupFile = "$env:ProgramData\rustail-remote.txt"   # mode and connection of the last setup, for the app to read
 
 function Ask($Prompt, $Choices) { do { $a = "$(Read-Host $Prompt)".Trim() } until ($a -in $Choices); $a }
 function Say($Text) { Write-Host "`n==> $Text" -ForegroundColor Cyan }
 
-function Install-Package($Url, $Sha256) {
+# $Before runs once the download is known to be good.
+function Install-Package($Url, $Sha256, $Before = {}) {
     $file = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName() + [IO.Path]::GetExtension($Url))
     try {
         Invoke-WebRequest $Url -OutFile $file -UseBasicParsing
         if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $Sha256) { throw "Checksum mismatch, not installing this file: $Url" }
+        & $Before
         if ($Url -like '*.msi') { $p = Start-Process msiexec.exe -ArgumentList '/i', "`"$file`"", '/qn', '/norestart' -Wait -PassThru }
         else { $p = Start-Process $file -ArgumentList '/quiet', '/norestart' -Wait -PassThru }
         if ($p.ExitCode -eq 3010) { Write-Warning 'Windows needs a restart after setup finishes' }
@@ -68,6 +71,7 @@ function Enable-Ssh {
 
 function Remove-RustDesk {
     Say 'Removing RustDesk'
+    if (Test-Path $SetupFile) { Remove-Item $SetupFile }
     $app = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
         Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'RustDesk' -and $_.PSChildName -match '^\{[0-9A-Fa-f-]+\}$' } | Select-Object -First 1
     if ($app) {
@@ -76,6 +80,8 @@ function Remove-RustDesk {
     }
     if (Test-Path $Rd) { throw 'RustDesk is still installed. Remove it in Windows Settings > Apps, then try again' }
 }
+
+function Save-Setup { [IO.File]::WriteAllText($SetupFile, "$mode $(if ($vpn) { 1 } else { 2 })") }
 
 # PROCESSOR_ARCHITEW6432 is set when running in 32-bit PowerShell
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
@@ -93,12 +99,12 @@ switch ($arch) {
 if (-not [Environment]::Is64BitProcess) { throw 'Open the regular Windows PowerShell, not the (x86) one' }
 
 switch ($env:RS_ACTION) {
-    'reinstall' { Remove-RustDesk }
     'remove'    { Remove-RustDesk; exit 0 }
     'wipe' {
         Remove-RustDesk
-        "$env:APPDATA\RustDesk", "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\RustDesk" |
-            Where-Object { Test-Path $_ } | ForEach-Object { Remove-Item $_ -Recurse -Force }
+        # The app deletes the user's own settings: here we may be running as a different admin account.
+        $settings = "$env:windir\ServiceProfiles\LocalService\AppData\Roaming\RustDesk"
+        if (Test-Path $settings) { Remove-Item $settings -Recurse -Force }
         exit 0
     }
     'ssh-on'    { Enable-Ssh; exit 0 }
@@ -143,9 +149,9 @@ if ($vpn -and -not (Test-Path $Ts)) {
     Say 'Installing Tailscale'
     Install-Package "https://pkgs.tailscale.com/stable/tailscale-setup-$TsVersion-$tsArch.msi" $tsSha
 }
-if (-not (Test-Path $Rd)) {
+if ($env:RS_ACTION -eq 'reinstall' -or -not (Test-Path $Rd)) {
     Say "Installing RustDesk $RdVersion"
-    Install-Package "https://github.com/rustdesk/rustdesk/releases/download/$RdVersion/rustdesk-$RdVersion-$rdArch.msi" $rdSha
+    Install-Package "https://github.com/rustdesk/rustdesk/releases/download/$RdVersion/rustdesk-$RdVersion-$rdArch.msi" $rdSha { if (Test-Path $Rd) { Remove-RustDesk } }
 }
 
 if ($vpn) {
@@ -169,6 +175,12 @@ if ($mode -eq '3') {
         Say 'Installing Moonlight'
         Install-Package 'https://github.com/moonlight-stream/moonlight-qt/releases/download/v6.2.0/MoonlightSetup-6.2.0.exe' 'EE2A1B56EC83010F4F8A275BB71892A7DC7A3BC874DFAEBE706B74D5D10831BD'
     }
+    # An earlier setup may have left this computer open to connections, with a password that still works.
+    if ((Invoke-RustDesk --option verification-method) -eq 'use-permanent-password') {
+        Say 'Turning off connections to this computer'
+        Set-RdOption 'stop-service' 'Y'
+    }
+    Save-Setup
     Write-Host @'
 
 =============== Ready to use ===============
@@ -198,6 +210,7 @@ for ($i = 1; (Invoke-RustDesk --password $password) -notmatch 'Done!'; $i++) {  
     Start-Sleep 2
 }
 Set-RdOption 'verification-method' 'use-permanent-password'
+Set-RdOption 'stop-service' 'N'
 if ($vpn) {
     # restrict IPs before opening the port, so nobody on the LAN can connect in between
     Set-RdOption 'whitelist' $Tailnet
@@ -254,6 +267,7 @@ Games: run this program on the computer you will play on and choose 3 (on a phon
 "@
 }
 
+Save-Setup
 $sshNote = ''
 if ($ssh) {
     Enable-Ssh

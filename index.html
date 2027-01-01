@@ -66,6 +66,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); } dialog h2 { margin-bottom: .75
   <section id="others" aria-labelledby="h-others" hidden>
     <div class="head"><h2 id="h-others">My computers</h2><button id="add">Add</button></div>
     <ul id="list"></ul>
+    <p id="problem" class="bad" hidden></p>
     <p id="empty" class="soft">Nothing here yet. Computers on your Tailscale show up by themselves. For the rest, click Add and enter the RustDesk ID.</p>
   </section>
 
@@ -90,7 +91,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); } dialog h2 { margin-bottom: .75
       <fieldset><legend>What will you use this computer for?</legend>
         <label class="pick"><input type="radio" name="mode" value="1" checked><span><b>Let me control it from elsewhere</b><span class="soft">For everyday work</span></span></label>
         <label class="pick" id="mode2"><input type="radio" name="mode" value="2"><span><b>Control it and stream its games</b><span class="soft">For a Windows 11 gaming PC</span></span></label>
-        <label class="pick"><input type="radio" name="mode" value="3"><span><b>Only control other computers from it</b><span class="soft">Installs RustDesk and Moonlight, changes no other settings</span></span></label>
+        <label class="pick"><input type="radio" name="mode" value="3"><span><b>Only control other computers from it</b><span class="soft">Installs RustDesk and Moonlight, and turns off an earlier setup that let you control it</span></span></label>
       </fieldset>
       <fieldset><legend>How should your computers connect?</legend>
         <label class="pick"><input type="radio" name="vpn" value="1" checked><span><b>Tailscale</b><span class="soft">A private VPN. Safer, and games work away from home. Needs a free account.</span></span></label>
@@ -109,7 +110,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); } dialog h2 { margin-bottom: .75
   <label class="field">Name <input name="name" required maxlength="50" autocomplete="off"></label>
   <label class="field">RustDesk ID or address <input name="addr" required autocomplete="off"></label>
   <label class="field">Game address (optional) <input name="game" autocomplete="off" placeholder="192.168.1.50"></label>
-  <p class="soft small">Fill in the game address only for a gaming PC. Its setup shows the address to use.</p>
+  <p class="soft small">Fill in the game address only for a gaming PC. Open this app there to see it.</p>
   <p class="bad" role="alert"></p>
   <div class="row"><button type="button" class="close">Cancel</button><button class="go">Save</button></div>
 </form></dialog>
@@ -214,7 +215,8 @@ function render() {
   $('#others').style.order = ready ? 0 : 2
   $('#this').style.order = 1
   $('#list').replaceChildren(...info.peers.map(p => machine(p, -1)), ...info.machines.map(machine))
-  show('#empty', !$('#list').children.length)
+  show('#empty', !info.problem && !$('#list').children.length)
+  show('#problem', info.problem); $('#problem').textContent = info.problem
 
   $('#state').textContent = busy ? 'Working' : !ready ? 'Not set up' : !info.hosting ? 'Controls others only' : addr ? 'Ready' : 'Not connected'
   $('#state').className = 'soft dot' + (ready && !busy && (addr || !info.hosting) ? ' on' : '')
@@ -226,13 +228,14 @@ function render() {
   if (info.hosting) {
     fact(info.vpn ? 'Address' : 'ID', ...addr ? [el('span', { className: 'big', textContent: addr }), copy(addr)] : [info.vpn ? 'Tailscale is not connected' : 'No ID yet. Check the internet connection'])
     fact('Password', 'Hidden', btn('Set a new one', () => ask('Set a new password?', 'The old one stops working, also for games. Devices already paired in Moonlight keep working.', 'Set new password', false, () => again('setup'))))
+    if (info.sunshine) fact('Game address', ...info.game ? [el('code', { textContent: info.game }), copy(info.game)] : ['No network connection'])
     fact('Connects with', info.vpn ? 'Tailscale' : 'RustDesk ID')
     if (info.ssh) {
       const cmd = info.vpn ? `ssh ${info.user}@${addr}` : `ssh -p 2222 ${info.user}@localhost`
       fact('SSH', el('code', { textContent: cmd }), copy(cmd), btn('Turn off', () => run('ssh-off')))
       if (!info.vpn) fact('', el('span', { className: 'soft small', textContent: 'First, in RustDesk on the other computer: enter the ID, click the arrow next to Connect > TCP tunneling, and add local port 2222, remote host localhost, remote port 22.' }))
     } else fact('SSH', 'Off', btn('Turn on', () => run('ssh-on')))
-  }
+  } else if (info.ssh) fact('SSH', 'On', btn('Turn off', () => run('ssh-off')))
   $('#buttons').replaceChildren(
     btn('Change setup', () => { editing = true; preset(); render() }),
     btn('Reinstall RustDesk', () => ask('Reinstall RustDesk?', 'This removes RustDesk, installs it again and sets a new password. If you are connected to this computer through RustDesk right now, you will be cut off.', 'Reinstall', false, () => again('reinstall'))),
@@ -277,11 +280,11 @@ $('#add').onclick = () => edit(-1)
 document.querySelectorAll('dialog .close').forEach(b => b.onclick = () => b.closest('dialog').close())
 
 const stream = new EventSource('/api/events?t=' + encodeURIComponent(token))
-stream.onmessage = e => {
-  const was = job
-  job = JSON.parse(e.data)
+stream.onmessage = async e => {
+  const next = JSON.parse(e.data)
+  if (job?.running && !next.running) await refresh() // so the result never appears next to the old state
+  job = next
   renderJob(); render()
-  if (was?.running && !job.running) refresh()
 }
 stream.onerror = () => { show('#closed', true); clearInterval(timer) }
 stream.onopen = () => show('#closed', false)

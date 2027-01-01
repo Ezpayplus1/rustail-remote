@@ -2,7 +2,7 @@
 # Builds Rustail-Remote.exe and rustail-remote.deb on Linux. Needs Go and dpkg-deb.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=1.0.0
+VERSION=1.1.0
 export CGO_ENABLED=0 GOARCH=amd64
 FLAGS=(-trimpath -buildvcs=false)
 go test .

@@ -8,6 +8,7 @@ RD_URL=https://github.com/rustdesk/rustdesk/releases/download/$RD_VERSION
 TS_MAC_VERSION=1.106.7
 TS_MAC_SHA=f780fb344d96867fea5ba880237c632748454b100d13ac0fe8785d7fedb6859d
 PORT=21118
+SETUP_FILE=/etc/rustail-remote   # "MODE VPN" of the last setup, for the app to read
 ADMIN_URL=https://login.tailscale.com/admin/machines
 ML_URL=https://github.com/moonlight-stream/moonlight-qt/releases/download/v6.2.0
 TAILNET=100.64.0.0/10,fd7a:115c:a1e0::/48   # Tailscale IP ranges
@@ -58,6 +59,7 @@ linux_kind() {
 # linux_remove [wipe]: removes RustDesk, and with wipe also its settings, passwords and saved computers
 linux_remove() {
   say "Removing RustDesk"
+  root rm -f "$SETUP_FILE"
   if command -v rustdesk >/dev/null; then
     case $kind in
       deb)  root apt-get -o DPkg::Lock::Timeout=300 purge -y rustdesk ;;
@@ -100,7 +102,7 @@ linux_apps() {
   fi
 
   linux_kind
-  if ! command -v rustdesk >/dev/null; then
+  if [ "$ACTION" = reinstall ] || ! command -v rustdesk >/dev/null; then
     say "Installing RustDesk $RD_VERSION"
     local file sha
     case "$kind-$(uname -m)" in
@@ -115,6 +117,8 @@ linux_apps() {
     esac
     local pkg="$TMP/rustdesk-$RD_VERSION-$file"
     fetch "$RD_URL/rustdesk-$RD_VERSION-$file" "$sha" "$pkg"
+    # remove the old one only now: without a good download this computer would be left without RustDesk
+    if [ "$ACTION" = reinstall ]; then linux_remove; fi
     chmod 755 "$TMP"   # so the _apt user can read the file
     if [ $kind = arch ]; then root pacman -U --noconfirm "$pkg"; else linux_install "$pkg"; fi
   fi
@@ -215,6 +219,17 @@ set_opt() {
   root "$RD" --option "$1" 2>/dev/null | grep -qxF -- "$2" || die "Could not save RustDesk setting: $1"
 }
 
+save_setup() { if [ "$OS" = Linux ]; then echo "$MODE $VPN" | root tee "$SETUP_FILE" >/dev/null; fi; }
+
+# An earlier setup may have left this computer open to connections, with a password that still works.
+stop_hosting() {
+  if [ "$OS" = Darwin ] && [ ! -f /Library/LaunchDaemons/com.carriez.RustDesk_service.plist ]; then return; fi
+  if [ "$(root "$RD" --option verification-method 2>/dev/null)" = use-permanent-password ]; then
+    say "Turning off connections to this computer"
+    set_opt stop-service Y
+  fi
+}
+
 uses_wayland() {
   local s
   for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do
@@ -235,6 +250,7 @@ configure_rustdesk() {
     sleep 2
   done
   set_opt verification-method use-permanent-password
+  set_opt stop-service N
   if [ "$OS" = Linux ] && uses_wayland; then
     set_opt allow-drm-capture Y
     WAYLAND=1
@@ -263,14 +279,14 @@ case $OS in
   *) die "$OS is not supported (on Windows, use install-windows.cmd)" ;;
 esac
 
+ACTION=${1:-setup}
 if [ $# -gt 0 ]; then
   [ "$OS" = Linux ] || die "The app only supports Linux and Windows"
   export DEBIAN_FRONTEND=noninteractive
-  ACTION=$1 MODE=${2:-} VPN=${3:-} SSH=${4:-n}
+  MODE=${2:-} VPN=${3:-} SSH=${4:-n}
   linux_kind
   case $ACTION in
-    setup)     ;;
-    reinstall) linux_remove ;;
+    setup | reinstall) ;;
     remove)    linux_remove; exit 0 ;;
     wipe)      linux_remove wipe; exit 0 ;;
     ssh-on)    say "Turning on SSH"; linux_ssh; exit 0 ;;
@@ -312,6 +328,8 @@ if [ "$MODE" = 3 ]; then
   else
     linux_moonlight
   fi
+  stop_hosting
+  save_setup
   cat <<'END'
 
 =============== Ready to use ===============
@@ -327,6 +345,7 @@ fi
 
 if [ "$OS" = Darwin ]; then mac_host; else linux_host; fi
 configure_rustdesk
+save_setup
 if [[ $SSH == [yY] ]]; then
   say "Turning on SSH"
   if [ "$OS" = Darwin ]; then mac_ssh; else linux_ssh; fi

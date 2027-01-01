@@ -3,6 +3,8 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -42,7 +44,7 @@ func TestAddressCannotBeAnOption(t *testing.T) {
 
 func TestJobReadsResultAndHidesPassword(t *testing.T) {
 	var j Job
-	j.start(Options{Action: "setup"})
+	j.start()
 	j.read(strings.NewReader("==> Setting up\n 10%\r 100%\n  ID:        123\n  Password:  abc\r\n[Error] No network\n"))
 	j.finish(http.ErrAbortHandler)
 	if j.Result["id"] != "123" || j.Result["password"] != "abc" || strings.Contains(strings.Join(j.Lines, ""), "abc") {
@@ -63,5 +65,55 @@ func TestParseTailscale(t *testing.T) {
 	}
 	if self, peers := parseTailscale([]byte(`{"BackendState":"NeedsLogin"}`)); self != "" || peers == nil {
 		t.Error("not logged in")
+	}
+}
+
+// These values end up in a script that runs as admin.
+func TestOptions(t *testing.T) {
+	for o, want := range map[Options]bool{
+		{"setup", "1", "1", "y"}: true, {"reinstall", "3", "2", "n"}: true, {"remove", "", "", ""}: true,
+		{"", "1", "1", "y"}: false, {"setup", "", "", ""}: false, {"setup", "4", "1", "y"}: false,
+		{"setup", "1; id", "1", "y"}: false, {"setup", "1", "3", "y"}: false, {"setup", "1", "1", "Y"}: false,
+		{"remove", "1", "1", "y"}: false, {"ssh-on", "", "", "; id"}: false,
+	} {
+		if o.valid() != want {
+			t.Errorf("%+v: want %v", o, want)
+		}
+	}
+}
+
+func TestParseSetup(t *testing.T) {
+	open := "verification-method = 'use-permanent-password'\ndirect-server = 'Y'\n"
+	for _, c := range []struct {
+		note, conf   string
+		hosting, vpn bool
+	}{
+		{"1 1\n", "", true, true}, {"2 2", open, true, false}, {"3 1", open, false, true}, // the note wins over old settings
+		{"", open, true, true}, {"", open + "stop-service = 'Y'\n", false, true}, {"", "", false, false},
+	} {
+		if h, v := parseSetup(c.note, c.conf); h != c.hosting || v != c.vpn {
+			t.Errorf("%+v: got %v %v", c, h, v)
+		}
+	}
+}
+
+func TestBrokenListIsNotReplaced(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("AppData", dir)
+	pc := []Machine{{Name: "PC", Addr: "123 456 789"}}
+	if err := saveMachines(pc); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := loadMachines(); err != nil || len(list) != 1 || list[0].Addr != "123456789" {
+		t.Fatalf("%+v %v", list, err)
+	}
+	file := filepath.Join(dir, "rustail-remote", "machines.json")
+	os.WriteFile(file, []byte("[{broken"), 0o600)
+	if saveMachines(pc) == nil {
+		t.Error("saved over a list that could not be read")
+	}
+	if data, _ := os.ReadFile(file); string(data) != "[{broken" {
+		t.Errorf("file changed: %s", data)
 	}
 }

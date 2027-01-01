@@ -12,9 +12,12 @@ import (
 const (
 	osName    = "linux"
 	openLogin = true
-	tailscale = "tailscale"
-	sunshine  = "" // the setup only installs Sunshine on Windows
-	script    = "/usr/lib/rustail-remote/install.sh"
+	setupFile = "/etc/rustail-remote"
+
+	rustdeskConf = "RustDesk2.toml"
+	tailscale    = "tailscale"
+	sunshine     = "" // the setup only installs Sunshine on Windows
+	script       = "/usr/lib/rustail-remote/install.sh"
 )
 
 var modes = []string{"1", "3"}
@@ -32,10 +35,7 @@ func moonlight() string {
 	return "/usr/local/bin/Moonlight.AppImage"
 }
 
-func rustdeskConfig() string {
-	dir, _ := os.UserConfigDir()
-	return filepath.Join(dir, "rustdesk", "RustDesk2.toml")
-}
+func rustdeskSettings() string { return filepath.Join(configDir(), "rustdesk") }
 
 func userName() string {
 	u, err := user.Current()
